@@ -4,6 +4,7 @@ import {
   classifyUnknownTabsWithAI,
   fetchAvailableModels,
   findTabsByInstruction,
+  generateCleanupSuggestions,
   invokeAiProvider,
 } from './ai_classifier.js';
 import { planDuplicates } from './deduplicator.js';
@@ -37,6 +38,7 @@ let cacheSyncTimer = null;
 const aiResultCache = new Map(); // cacheKey -> { cls, expiresAt }
 const suppressAutoHistoryGroupIds = new Set();
 const replacedTabIdMap = new Map(); // oldTabId -> newTabId (tracked across tabs.discard)
+let suggestCache = { sig: '', suggestions: null, source: 'local', expiresAt: 0 };
 
 function recordTabReplacement(oldId, newId) {
   if (oldId == null || newId == null || oldId === newId) return;
@@ -1112,6 +1114,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           })
           .filter(Boolean);
         return { ...res, matches: enrichedMatches };
+      }
+      case 'SUGGEST_CLEANUP_PROMPTS': {
+        const settings = await getSettings();
+        const { tabs, groups } = await getScopedTabsAndGroups(settings, message.windowId ?? null);
+        const tabSig = `${settings.ai?.mode}:${settings.ai?.provider}:${settings.ai?.model}:${tabs.map((t) => `${t.id}:${t.groupId}`).join(',')}`;
+        if (!message.force && suggestCache.suggestions && suggestCache.sig === tabSig && suggestCache.expiresAt > Date.now()) {
+          return { ok: true, suggestions: suggestCache.suggestions, source: suggestCache.source, cached: true };
+        }
+        const res = await generateCleanupSuggestions(tabs, groups, settings);
+        suggestCache = {
+          sig: tabSig,
+          suggestions: res.suggestions,
+          source: res.source,
+          expiresAt: Date.now() + 90_000,
+        };
+        return res;
       }
       case 'CLOSE_MATCHED_TABS': {
         const ids = Array.isArray(message.tabIds)

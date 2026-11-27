@@ -5,6 +5,7 @@ import {
   extractJsonPayload,
   fetchAvailableModels,
   findTabsByInstruction,
+  generateCleanupSuggestions,
   parseAiAssignments,
 } from '../src/ai_classifier.js';
 import { DEFAULT_CATEGORIES } from '../src/categories.js';
@@ -159,4 +160,49 @@ test('findTabsByInstruction identifies matching emulator/gaming tabs via AI and 
     localRes.matches.map((m) => m.id),
     [101],
   );
+});
+
+test('generateCleanupSuggestions builds real-time AI chips and falls back cleanly offline', async () => {
+  const tabs = [
+    { id: 1, url: 'https://www.youtube.com/watch?v=1', title: 'PSP RPGs Guide', lastAccessed: Date.now() - 90 * 60_000 },
+    { id: 2, url: 'https://www.youtube.com/watch?v=2', title: 'PS2 Emulator Tips', lastAccessed: Date.now() - 90 * 60_000 },
+    { id: 3, url: 'https://github.com/org/repo', title: 'PR #12', lastAccessed: Date.now() },
+  ];
+
+  const mockAiFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  suggestions: [
+                    { label: 'Emulator Videos', prompt: 'close all emulator and gaming video tabs' },
+                    { label: 'Idle 1h+ Tabs', prompt: 'close tabs idle for more than 1 hour' },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  });
+
+  const aiRes = await generateCleanupSuggestions(
+    tabs,
+    [],
+    { ai: { mode: 'hybrid', provider: 'gemini', apiKey: 'test-key' } },
+    mockAiFetch,
+  );
+  assert.equal(aiRes.ok, true);
+  assert.equal(aiRes.source, 'ai');
+  assert.equal(aiRes.suggestions[0].label, 'Emulator Videos');
+
+  const localRes = await generateCleanupSuggestions(tabs, [], { ai: { mode: 'off' } });
+  assert.equal(localRes.ok, true);
+  assert.equal(localRes.source, 'local');
+  assert.ok(localRes.suggestions.some((s) => s.prompt.includes('youtube.com')));
 });

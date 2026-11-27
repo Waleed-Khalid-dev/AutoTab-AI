@@ -389,6 +389,10 @@ test('full A-to-Z background service worker lifecycle: tidy, dedupe, undo, stale
   assert.equal(findRes.ok, true);
   assert.ok(findRes.matches.some((m) => (m.url || '').includes('Rust')), 'Expected local instruction match for Rust tab');
 
+  const suggestRes = await dispatch(state, { type: 'SUGGEST_CLEANUP_PROMPTS', windowId: 1 });
+  assert.equal(suggestRes.ok, true);
+  assert.ok(suggestRes.suggestions.length > 0, 'Expected real-time cleanup suggestion chips');
+
   const afterAiClose = await dispatch(state, { type: 'GET_POPUP_STATE', windowId: 1 });
   // Verify GET_POPUP_STATE respects different clean idleMinutes thresholds (e.g. 5m vs 10080m)
   state.tabs.push({

@@ -848,6 +848,25 @@ body {
   border-color: var(--border-strong);
 }
 
+.hint-chip.ai-chip {
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #bfdbfe;
+  background: rgba(59, 130, 246, 0.1);
+}
+
+.hint-chip.ai-chip:hover {
+  border-color: rgba(96, 165, 250, 0.65);
+  background: rgba(59, 130, 246, 0.18);
+}
+
+.chip-loading {
+  font-size: 10px;
+  color: var(--dim);
+  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
 .age-filter-row {
   display: flex;
   align-items: center;

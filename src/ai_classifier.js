@@ -601,3 +601,136 @@ export async function findTabsByInstruction(
   }
 }
 
+export function buildCleanupSuggestionsPrompt(enrichedTabsPayload) {
+  return [
+    'Look at the user open browser tabs below and suggest 3 to 4 smart cleanup shortcuts the user might want right now.',
+    'Identify specific clusters actually present in these tabs (for example: "PSP & Emulator Videos", "YouTube Tutorials", "AI Chat Tabs", "Old GitHub PRs", "Shopping Carts").',
+    'Keep each label short (2-3 words, max 24 chars) and each prompt clear and natural (starting with "close ...").',
+    'Return ONLY valid JSON: {"suggestions":[{"label":"AI Chat Tabs","prompt":"close all AI chat and LLM tabs"}]}',
+    'Tabs:',
+    JSON.stringify(enrichedTabsPayload),
+  ].join('\n');
+}
+
+export function parseCleanupSuggestions(rawText) {
+  const parsed = extractJsonPayload(rawText);
+  const rows = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.suggestions)
+      ? parsed.suggestions
+      : [];
+  const seen = new Set();
+  const out = [];
+  for (const row of rows) {
+    const label = String(row?.label || '').trim().slice(0, 26);
+    const prompt = String(row?.prompt || '').trim().slice(0, 140);
+    if (!label || !prompt) continue;
+    const key = label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label, prompt });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
+export function buildLocalCleanupSuggestions(enrichedTabs = []) {
+  const hostCounts = new Map();
+  const groupCounts = new Map();
+  let oldCount = 0;
+
+  for (const t of enrichedTabs) {
+    if (t.domain && t.domain !== 'unknown') {
+      hostCounts.set(t.domain, (hostCounts.get(t.domain) || 0) + 1);
+    }
+    if (t.group) {
+      groupCounts.set(t.group, (groupCounts.get(t.group) || 0) + 1);
+    }
+    if ((t.idleMinutes || 0) >= 60) oldCount += 1;
+  }
+
+  const out = [];
+  const topGroups = [...groupCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 2);
+  for (const [grp, cnt] of topGroups) {
+    if (cnt >= 2) {
+      out.push({ label: `${grp} (${cnt})`.slice(0, 24), prompt: `close all tabs in "${grp}"` });
+    }
+  }
+
+  const topHosts = [...hostCounts.entries()].sort((a, b) => b[1] - a[1]);
+  for (const [dom, cnt] of topHosts) {
+    if (out.length >= 3) break;
+    if (cnt < 2) continue;
+    const shortName = dom.split('.')[0];
+    const titleDom = shortName.charAt(0).toUpperCase() + shortName.slice(1);
+    const alreadyCovered = out.some((s) => s.label.toLowerCase().includes(shortName));
+    if (!alreadyCovered) {
+      out.push({ label: `${titleDom} (${cnt})`.slice(0, 24), prompt: `close ${dom} tabs` });
+    }
+  }
+
+  if (oldCount >= 2 && out.length < 4) {
+    out.push({ label: `Idle 1h+ (${oldCount})`, prompt: 'close all tabs idle for more than 1 hour' });
+  }
+  if (!out.length) {
+    return [
+      { label: 'Games & Emulators', prompt: 'close all tabs related to emulators or games' },
+      { label: 'YouTube', prompt: 'close YouTube video tabs' },
+      { label: 'Search & Docs', prompt: 'close old search and docs tabs' },
+    ];
+  }
+  return out.slice(0, 4);
+}
+
+/**
+ * Generate real-time contextual cleanup suggestion chips for the user's open tabs.
+ * Uses configured AI backend when available, with instant local cluster fallback.
+ */
+export async function generateCleanupSuggestions(
+  tabs = [],
+  groups = [],
+  settings = {},
+  fetchFn = globalThis.fetch,
+  now = Date.now(),
+) {
+  const groupNameById = new Map((groups || []).map((g) => [g.id, g.title || '']));
+  const stripQuery = settings.ai?.redactQueryParams !== false;
+  const candidates = tabs.filter((t) => {
+    if (!t || t.id == null || t.pinned) return false;
+    const url = t.url || t.pendingUrl || '';
+    return Boolean(url) && !/^(chrome|brave|edge|about|devtools|view-source|chrome-extension):/i.test(url);
+  });
+
+  const payload = candidates.slice(0, 60).map((t) => {
+    const redacted = redactTabForAI(t, stripQuery);
+    const idleMs = t.lastAccessed ? Math.max(0, now - t.lastAccessed) : 0;
+    return {
+      ...redacted,
+      group: groupNameById.get(t.groupId) || '',
+      idleMinutes: Math.round(idleMs / 60000),
+    };
+  });
+
+  const localSuggestions = buildLocalCleanupSuggestions(payload);
+  const aiConfig = settings.ai || {};
+  const hasCloudKey =
+    (aiConfig.provider === 'gemini' || aiConfig.provider === 'openai') ? Boolean(aiConfig.apiKey?.trim()) : true;
+  const useAi = (aiConfig.mode ? aiConfig.mode !== 'off' : Boolean(aiConfig.enabled)) && hasCloudKey && payload.length > 0;
+
+  if (!useAi) {
+    return { ok: true, suggestions: localSuggestions, source: 'local' };
+  }
+
+  try {
+    const aiPrompt = buildCleanupSuggestionsPrompt(payload);
+    const raw = await invokeAiProvider(aiPrompt, aiConfig, fetchFn);
+    const suggestions = parseCleanupSuggestions(raw);
+    if (suggestions.length > 0) {
+      return { ok: true, suggestions, source: 'ai' };
+    }
+    return { ok: true, suggestions: localSuggestions, source: 'local' };
+  } catch {
+    return { ok: true, suggestions: localSuggestions, source: 'local' };
+  }
+}
+

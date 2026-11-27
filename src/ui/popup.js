@@ -1,5 +1,5 @@
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HEX } from '../categories.js';
-import { findTabsByInstruction } from '../ai_classifier.js';
+import { buildLocalCleanupSuggestions, findTabsByInstruction, generateCleanupSuggestions } from '../ai_classifier.js';
 import { getTabsOlderThan, planMemorySleep } from '../memory_manager.js';
 
 const el = {
@@ -93,6 +93,14 @@ async function resolveCurrentWindowId() {
 
 async function runPopupFallback(message, settings = {}, windowId = null) {
   const scopeQuery = settings?.scope === 'allWindows' || windowId == null ? {} : { windowId };
+
+  if (message.type === 'SUGGEST_CLEANUP_PROMPTS') {
+    const [tabs, groups] = await Promise.all([
+      chrome.tabs.query(scopeQuery),
+      chrome.tabGroups.query(scopeQuery),
+    ]);
+    return generateCleanupSuggestions(tabs, groups, settings);
+  }
 
   if (message.type === 'FIND_TABS_BY_INSTRUCTION') {
     const [tabs, groups] = await Promise.all([
@@ -279,6 +287,60 @@ function createChevronSvg() {
   return svg;
 }
 
+function renderCleanupSuggestionChips(suggestions = [], source = 'local', isLoading = false) {
+  if (!el.aiCleanChips) return;
+  el.aiCleanChips.replaceChildren();
+  for (const s of suggestions) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `hint-chip${source === 'ai' ? ' ai-chip' : ''}`;
+    btn.dataset.prompt = s.prompt;
+    btn.title = s.prompt;
+    btn.textContent = s.label;
+    btn.addEventListener('click', () => {
+      el.aiCleanInput.value = s.prompt;
+      runAiCleanupFind(s.prompt);
+    });
+    el.aiCleanChips.appendChild(btn);
+  }
+  if (isLoading) {
+    const loader = document.createElement('span');
+    loader.className = 'chip-loading';
+    loader.textContent = '✨ AI scanning tabs…';
+    el.aiCleanChips.appendChild(loader);
+  }
+}
+
+let suggestionFetchInFlight = false;
+let lastSuggestedSig = '';
+
+async function refreshCleanupSuggestions(force = false) {
+  if (!currentState?.settings) return;
+  const sig = `${currentState.stats?.totalTabs}:${currentState.stats?.totalGroups}:${currentState.settings.ai?.mode}`;
+  if (!force && sig === lastSuggestedSig && el.aiCleanChips?.children?.length > 0) return;
+
+  // Render instant local smart chips immediately while live AI generates contextual suggestions
+  const existingLocal = buildLocalCleanupSuggestions(
+    (currentState.activeGroups || []).flatMap((g) => g.tabs.map((t) => ({ domain: safeHostname(t.url), group: g.title, idleMinutes: 0 }))),
+  );
+  const aiActive = currentState.settings.ai?.mode !== 'off';
+  renderCleanupSuggestionChips(existingLocal, 'local', aiActive);
+
+  if (suggestionFetchInFlight) return;
+  suggestionFetchInFlight = true;
+  try {
+    const res = await sendMsg({ type: 'SUGGEST_CLEANUP_PROMPTS', force });
+    if (res?.ok && Array.isArray(res.suggestions) && res.suggestions.length > 0) {
+      lastSuggestedSig = sig;
+      renderCleanupSuggestionChips(res.suggestions, res.source || 'local', false);
+    } else {
+      renderCleanupSuggestionChips(existingLocal, 'local', false);
+    }
+  } finally {
+    suggestionFetchInFlight = false;
+  }
+}
+
 function switchPanel(name) {
   document.querySelectorAll('.tab-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.panel === name);
@@ -287,6 +349,9 @@ function switchPanel(name) {
     p.classList.toggle('active', p.id === `panel-${name}`);
   });
   el.heroCleanBtn?.classList.toggle('active-card', name === 'stale');
+  if (name === 'stale') {
+    refreshCleanupSuggestions();
+  }
 }
 
 function renderEmpty(container, message) {
@@ -969,6 +1034,9 @@ function renderState(state) {
   renderHistory(groupHistory || []);
   renderSessions(sessions);
   renderTelemetry(aiTelemetry, settings.ai);
+  if (document.getElementById('panel-stale')?.classList.contains('active')) {
+    refreshCleanupSuggestions();
+  }
 }
 
 async function fetchDirectCleanFallback(settings, windowId, cleanMinutes) {
@@ -1199,13 +1267,6 @@ async function runAiCleanupFind(instruction) {
 el.aiCleanForm?.addEventListener('submit', (e) => {
   e.preventDefault();
   runAiCleanupFind(el.aiCleanInput.value);
-});
-
-el.aiCleanChips?.querySelectorAll('.hint-chip').forEach((chip) => {
-  chip.addEventListener('click', () => {
-    el.aiCleanInput.value = chip.dataset.prompt || '';
-    runAiCleanupFind(el.aiCleanInput.value);
-  });
 });
 
 el.aiCleanClearBtn?.addEventListener('click', () => {

@@ -35,20 +35,20 @@
 
 ---
 
-## 💡 Why AutoTab AI?
-
-Modern browsing quickly spirals into dozens of unorganized tabs—emails mixed with GitHub pull requests, YouTube tutorials buried beside shopping carts, and three copies of the same documentation page draining RAM. Native browser tab groups help, yet organizing them manually every hour is tedious.
-
-**AutoTab AI** solves tab overload with a two-button workflow backed by a hybrid classification engine: **Tidy Tabs** sorts open tabs into color-coded, named Chromium Tab Groups across **25+ built-in categories** (or semantic AI topics), while **Close Duplicates** safely strips duplicate URLs without touching pinned or audible tabs—and every action is backed by **Undo snapshots**, **Session workspaces**, and **Group History**.
-
----
-
 ## 🎬 Live Demo
 
 <div align="center">
   <img src="assets/demo.gif" alt="AutoTab AI Live Demo — Close Duplicates, AI Tidy, Collapse & Group Management" width="100%" />
   <p><em>Closing 7 duplicate tabs, sorting 50 scattered tabs into 6 AI topic groups, collapsing the tab bar, and closing groups cleanly in one workflow.</em></p>
 </div>
+
+---
+
+## 💡 Why AutoTab AI?
+
+Modern browsing quickly spirals into dozens of unorganized tabs—emails mixed with GitHub pull requests, YouTube tutorials buried beside shopping carts, and three copies of the same documentation page draining RAM. Native browser tab groups help, yet organizing them manually every hour is tedious.
+
+**AutoTab AI** solves tab overload with a two-button workflow backed by a hybrid classification engine: **Tidy Tabs** sorts open tabs into color-coded, named Chromium Tab Groups across **25+ built-in categories** (or semantic AI topics), while **Close Duplicates** safely strips duplicate URLs without touching pinned or audible tabs—and every action is backed by **Undo snapshots**, **Session workspaces**, and **Group History**.
 
 ---
 

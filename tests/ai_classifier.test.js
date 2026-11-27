@@ -4,6 +4,7 @@ import {
   classifyUnknownTabsWithAI,
   extractJsonPayload,
   fetchAvailableModels,
+  findTabsByInstruction,
   parseAiAssignments,
 } from '../src/ai_classifier.js';
 import { DEFAULT_CATEGORIES } from '../src/categories.js';
@@ -98,4 +99,64 @@ test('fetchAvailableModels fetches paginated Gemini models supporting generateCo
   );
   assert.equal(ollamaModels[0].id, 'llama3.2:latest');
   assert.equal(ollamaModels[0].label, 'llama3.2:latest (3B)');
+});
+
+test('findTabsByInstruction identifies matching emulator/gaming tabs via AI and falls back locally when AI is off', async () => {
+  const tabs = [
+    { id: 101, url: 'https://www.youtube.com/watch?v=abc', title: 'RPCS3 PS3 Emulator Complete Setup Guide' },
+    { id: 102, url: 'https://vimm.net/vault/PS2', title: 'Vimm Vault - PlayStation 2 Games' },
+    { id: 103, url: 'https://github.com/Waleed-Khalid-dev/AutoTab-AI', title: 'AutoTab AI GitHub Repo' },
+    { id: 104, pinned: true, url: 'https://mail.google.com', title: 'Inbox' },
+  ];
+
+  const mockAiFetch = async () => ({
+    ok: true,
+    json: async () => ({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  matches: [
+                    { id: 101, reason: 'PS3 emulator setup video on YouTube' },
+                    { id: 102, reason: 'Retro PlayStation game downloads' },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  });
+
+  const aiRes = await findTabsByInstruction(
+    tabs,
+    [{ id: 5, title: 'Video & Streaming' }],
+    'close all tabs related to emulators or games',
+    { ai: { mode: 'hybrid', provider: 'gemini', apiKey: 'test-key', model: 'gemini-3.1-flash-lite' } },
+    mockAiFetch,
+  );
+  assert.equal(aiRes.ok, true);
+  assert.equal(aiRes.source, 'ai');
+  assert.deepEqual(
+    aiRes.matches.map((m) => m.id),
+    [101, 102],
+  );
+  assert.ok(aiRes.matches[0].reason.includes('emulator'));
+
+  // Local keyword fallback when AI is off
+  const localRes = await findTabsByInstruction(
+    tabs,
+    [],
+    'close emulator tabs',
+    { ai: { mode: 'off' } },
+  );
+  assert.equal(localRes.ok, true);
+  assert.equal(localRes.source, 'local');
+  assert.deepEqual(
+    localRes.matches.map((m) => m.id),
+    [101],
+  );
 });

@@ -31,9 +31,25 @@ const el = {
   applyDedupeBtn: document.getElementById('applyDedupeBtn'),
   dupesList: document.getElementById('dupesList'),
   staleActionsRow: document.getElementById('staleActionsRow'),
+  staleSelectedHint: document.getElementById('staleSelectedHint'),
+  sleepStaleBtn: document.getElementById('sleepStaleBtn'),
   archiveStaleBtn: document.getElementById('archiveStaleBtn'),
   closeStaleBtn: document.getElementById('closeStaleBtn'),
   staleList: document.getElementById('staleList'),
+  memorySummaryText: document.getElementById('memorySummaryText'),
+  sleepIdleBtn: document.getElementById('sleepIdleBtn'),
+  sleepAllBtn: document.getElementById('sleepAllBtn'),
+  aiCleanForm: document.getElementById('aiCleanForm'),
+  aiCleanInput: document.getElementById('aiCleanInput'),
+  aiCleanFindBtn: document.getElementById('aiCleanFindBtn'),
+  aiCleanChips: document.getElementById('aiCleanChips'),
+  aiCleanResultRow: document.getElementById('aiCleanResultRow'),
+  aiCleanHint: document.getElementById('aiCleanHint'),
+  aiCleanClearBtn: document.getElementById('aiCleanClearBtn'),
+  aiCleanSleepBtn: document.getElementById('aiCleanSleepBtn'),
+  aiCleanCloseBtn: document.getElementById('aiCleanCloseBtn'),
+  aiCleanList: document.getElementById('aiCleanList'),
+  cleanAgePills: document.getElementById('cleanAgePills'),
   historyActionsRow: document.getElementById('historyActionsRow'),
   clearHistoryBtn: document.getElementById('clearHistoryBtn'),
   historyList: document.getElementById('historyList'),
@@ -46,10 +62,15 @@ const el = {
   collapseBtn: document.getElementById('collapseBtn'),
   expandBtn: document.getElementById('expandBtn'),
   sortBtn: document.getElementById('sortBtn'),
+  sleepQuickBtn: document.getElementById('sleepQuickBtn'),
 };
 
 let currentState = null;
 let excludedDupeIds = new Set();
+let excludedStaleIds = new Set();
+let excludedAiCleanIds = new Set();
+let lastAiMatches = null;
+let selectedCleanMinutes = null;
 let filterText = '';
 let activeWindowId = null;
 
@@ -258,10 +279,28 @@ function renderGroups(groupsOrPlan, isPreview, state = currentState) {
     const tabsToShow = filterText ? grp.visibleTabs : grp.tabs;
     const count = document.createElement('span');
     count.className = 'count-text';
-    count.textContent = String(tabsToShow.length);
+    count.textContent = grp.sleepingCount > 0 ? `${tabsToShow.length} · ${grp.sleepingCount}z` : String(tabsToShow.length);
     right.appendChild(count);
 
     if (grp.existingGroup) {
+      const sleepGrpBtn = document.createElement('button');
+      sleepGrpBtn.type = 'button';
+      sleepGrpBtn.className = 'group-action-btn';
+      sleepGrpBtn.title = `Sleep inactive tabs in "${grp.title}" to free RAM`;
+      sleepGrpBtn.innerHTML =
+        '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+      sleepGrpBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        sleepGrpBtn.disabled = true;
+        const res = await sendMsg({ type: 'SLEEP_TABS', groupId: grp.existingGroup.id });
+        sleepGrpBtn.disabled = false;
+        if (res.ok) {
+          showStatus(res.discardedCount > 0 ? `Put ${res.discardedCount} tab${res.discardedCount === 1 ? '' : 's'} in "${grp.title}" to sleep` : `All eligible tabs in "${grp.title}" already sleeping`);
+          await loadState();
+        }
+      });
+      right.appendChild(sleepGrpBtn);
+
       const foldBtn = document.createElement('button');
       foldBtn.type = 'button';
       foldBtn.className = 'group-action-btn';
@@ -427,38 +466,152 @@ function renderDuplicates(dedupePlan) {
 }
 
 function formatAge(ms) {
-  const hours = Math.floor((Date.now() - ms) / 3600000);
+  if (!ms) return '0m';
+  const mins = Math.max(1, Math.floor((Date.now() - ms) / 60000));
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
   if (hours < 24) return `${hours}h`;
   return `${Math.floor(hours / 24)}d`;
 }
 
-function renderStale(staleTabs = [], thresholdHours = 72) {
+function formatAgeMinutesLabel(minutes) {
+  const m = Number(minutes || 1440);
+  if (m < 60) return `${m}m`;
+  if (m < 1440) return `${Math.round(m / 60)}h`;
+  return `${Math.round(m / 1440)}d`;
+}
+
+function updateSelectedStaleHint(staleTabs = []) {
+  const selectedIds = staleTabs.map((t) => t.id).filter((id) => !excludedStaleIds.has(id));
+  el.staleSelectedHint.textContent = `${selectedIds.length} selected`;
+  el.closeStaleBtn.textContent = `Close ${selectedIds.length}`;
+  el.closeStaleBtn.disabled = selectedIds.length === 0;
+  el.sleepStaleBtn.disabled = selectedIds.length === 0;
+  el.archiveStaleBtn.disabled = selectedIds.length === 0;
+}
+
+function renderStale(staleTabs = [], idleMinutes = 1440, memoryStats = null) {
   const filtered = staleTabs.filter((t) => matchesFilter(t));
   el.staleCountBadge.textContent = String(staleTabs.length);
+
+  if (memoryStats) {
+    const gb = (memoryStats.estimatedSavedMb / 1024).toFixed(1);
+    const savedLabel = memoryStats.sleepingCount > 0 ? ` · ~${gb} GB saved` : '';
+    el.memorySummaryText.textContent = `${memoryStats.awakeCount} awake · ${memoryStats.sleepingCount} sleeping${savedLabel}`;
+    el.sleepIdleBtn.disabled = memoryStats.eligibleIdleCount === 0;
+  }
+
+  el.cleanAgePills.querySelectorAll('.age-pill').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.minutes) === Number(idleMinutes));
+  });
+
   el.staleActionsRow.classList.toggle('hidden', staleTabs.length === 0);
+  updateSelectedStaleHint(staleTabs);
   el.staleList.replaceChildren();
 
   if (!filtered.length) {
-    renderEmpty(el.staleList, filterText ? 'No matching stale tabs.' : `No tabs idle longer than ${thresholdHours}h.`);
+    renderEmpty(
+      el.staleList,
+      filterText ? 'No matching idle tabs.' : `No tabs idle longer than ${formatAgeMinutesLabel(idleMinutes)}.`,
+    );
     return;
   }
 
   for (const tab of filtered) {
-    const row = document.createElement('div');
-    row.className = 'session-row';
-    row.style.cursor = 'pointer';
-    row.addEventListener('click', () => sendMsg({ type: 'FOCUS_TAB', tabId: tab.id }));
-    const left = document.createElement('div');
-    left.className = 'group-left';
+    const label = document.createElement('label');
+    label.className = 'clean-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !excludedStaleIds.has(tab.id);
+    cb.addEventListener('change', () => {
+      if (cb.checked) excludedStaleIds.delete(tab.id);
+      else excludedStaleIds.add(tab.id);
+      updateSelectedStaleHint(staleTabs);
+    });
+
+    const copy = document.createElement('div');
+    copy.className = 'clean-item-copy';
     const title = document.createElement('span');
-    title.className = 'group-name';
+    title.className = 'tab-title';
     title.textContent = tab.title || tab.url;
-    left.append(createFaviconEl(tab), title);
+    const host = document.createElement('span');
+    host.className = 'clean-reason-tag';
+    host.style.color = 'var(--dim)';
+    host.textContent = safeHostname(tab.url);
+    copy.append(title, host);
+
+    if (tab.discarded) {
+      const zBadge = document.createElement('span');
+      zBadge.className = 'sleep-pill';
+      zBadge.textContent = 'Zzz';
+      label.append(cb, createFaviconEl(tab), copy, zBadge);
+    } else {
+      label.append(cb, createFaviconEl(tab), copy);
+    }
+
     const age = document.createElement('span');
     age.className = 'count-text';
-    age.textContent = formatAge(tab.lastAccessed);
-    row.append(left, age);
-    el.staleList.appendChild(row);
+    age.textContent = formatAge(tab._lastAccessedResolved || tab.lastAccessed);
+    label.appendChild(age);
+    el.staleList.appendChild(label);
+  }
+}
+
+function updateSelectedAiHint() {
+  const matches = lastAiMatches?.matches || [];
+  const selectedIds = matches.map((m) => m.id).filter((id) => !excludedAiCleanIds.has(id));
+  const srcTag = lastAiMatches?.source === 'ai' ? 'AI matched' : 'Matched';
+  el.aiCleanHint.textContent = `${srcTag} ${selectedIds.length} of ${matches.length}`;
+  el.aiCleanCloseBtn.textContent = `Close ${selectedIds.length}`;
+  el.aiCleanCloseBtn.disabled = selectedIds.length === 0;
+  el.aiCleanSleepBtn.disabled = selectedIds.length === 0;
+}
+
+function renderAiCleanPreview() {
+  el.aiCleanList.replaceChildren();
+  if (!lastAiMatches) {
+    el.aiCleanResultRow.classList.add('hidden');
+    return;
+  }
+  const matches = lastAiMatches.matches || [];
+  el.aiCleanResultRow.classList.remove('hidden');
+  updateSelectedAiHint();
+
+  if (!matches.length) {
+    renderEmpty(el.aiCleanList, 'No open tabs matched that instruction.');
+    return;
+  }
+
+  for (const m of matches) {
+    const label = document.createElement('label');
+    label.className = 'clean-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !excludedAiCleanIds.has(m.id);
+    cb.addEventListener('change', () => {
+      if (cb.checked) excludedAiCleanIds.delete(m.id);
+      else excludedAiCleanIds.add(m.id);
+      updateSelectedAiHint();
+    });
+
+    const copy = document.createElement('div');
+    copy.className = 'clean-item-copy';
+    const title = document.createElement('span');
+    title.className = 'tab-title';
+    title.textContent = m.title || m.url;
+    const reason = document.createElement('span');
+    reason.className = 'clean-reason-tag';
+    reason.textContent = `${m.reason || 'Matched'}${m.url ? ` · ${safeHostname(m.url)}` : ''}`;
+    copy.append(title, reason);
+
+    label.append(cb, createFaviconEl(m), copy);
+    if (m.lastAccessed) {
+      const age = document.createElement('span');
+      age.className = 'count-text';
+      age.textContent = formatAge(m.lastAccessed);
+      label.appendChild(age);
+    }
+    el.aiCleanList.appendChild(label);
   }
 }
 
@@ -661,11 +814,25 @@ function renderHistory(history = []) {
 
 function renderState(state) {
   currentState = state;
-  const { stats, settings, activeGroups, tidyPreview, dedupePreview, staleTabs, lastUndo, sessions, aiTelemetry, groupHistory } = state;
+  const {
+    stats,
+    settings,
+    activeGroups,
+    tidyPreview,
+    dedupePreview,
+    staleTabs,
+    cleanIdleMinutes,
+    memoryStats,
+    lastUndo,
+    sessions,
+    aiTelemetry,
+    groupHistory,
+  } = state;
   const isPreview = settings.actionMode === 'preview';
   const aiMode = settings.ai?.mode || (settings.ai?.enabled ? 'hybrid' : 'off');
+  const sleepPart = stats.sleepingCount > 0 ? ` · ${stats.sleepingCount} zzz` : '';
 
-  el.statsLine.textContent = `${stats.totalTabs} tabs · ${stats.totalGroups} groups · ${stats.duplicateCount} dupes`;
+  el.statsLine.textContent = `${stats.totalTabs} tabs${sleepPart} · ${stats.totalGroups} groups · ${stats.duplicateCount} dupes`;
   el.modeInstantBtn.classList.toggle('active', !isPreview);
   el.modePreviewBtn.classList.toggle('active', isPreview);
 
@@ -691,7 +858,8 @@ function renderState(state) {
 
   renderGroups(isPreview ? tidyPreview : activeGroups || [], isPreview, state);
   renderDuplicates(dedupePreview);
-  renderStale(staleTabs, settings.staleThresholdHours);
+  renderStale(staleTabs, cleanIdleMinutes ?? selectedCleanMinutes ?? 1440, memoryStats);
+  renderAiCleanPreview();
   renderHistory(groupHistory || []);
   renderSessions(sessions);
   renderTelemetry(aiTelemetry, settings.ai);
@@ -699,10 +867,17 @@ function renderState(state) {
 
 async function loadState() {
   const windowId = await resolveCurrentWindowId();
-  const res = await sendMsg({ type: 'GET_POPUP_STATE', windowId });
+  const res = await sendMsg({
+    type: 'GET_POPUP_STATE',
+    windowId,
+    ...(selectedCleanMinutes != null ? { idleMinutes: selectedCleanMinutes } : {}),
+  });
   if (!res.ok) {
     showStatus(res.error || 'Failed to read browser tabs', { isError: true, needsReload: Boolean(res.needsReload) });
     return;
+  }
+  if (selectedCleanMinutes == null && res.cleanIdleMinutes != null) {
+    selectedCleanMinutes = res.cleanIdleMinutes;
   }
   if (!Array.isArray(res.activeGroups)) {
     res.activeGroups = await fetchDirectActiveGroups(res.settings, windowId);
@@ -817,18 +992,157 @@ el.reloadExtBtn?.addEventListener('click', () => {
   chrome.runtime.reload();
 });
 
-el.archiveStaleBtn.addEventListener('click', async () => {
-  const res = await sendMsg({ type: 'SWEEP_STALE', action: 'archive' });
+function getSelectedStaleTabIds() {
+  return (currentState?.staleTabs || []).map((t) => t.id).filter((id) => !excludedStaleIds.has(id));
+}
+
+function getSelectedAiTabIds() {
+  return (lastAiMatches?.matches || []).map((m) => m.id).filter((id) => !excludedAiCleanIds.has(id));
+}
+
+el.sleepIdleBtn?.addEventListener('click', async () => {
+  const res = await sendMsg({ type: 'SLEEP_TABS', mode: 'idle' });
   if (res.ok) {
-    showStatus(`Archived ${res.affected} stale tab${res.affected === 1 ? '' : 's'}`, { canUndo: res.affected > 0 });
+    showStatus(res.discardedCount > 0 ? `Put ${res.discardedCount} idle tab${res.discardedCount === 1 ? '' : 's'} to sleep` : 'No eligible idle tabs to sleep');
+    await loadState();
+  }
+});
+
+const handleSleepAllInactive = async () => {
+  const res = await sendMsg({ type: 'SLEEP_TABS', mode: 'allInactive' });
+  if (res.ok) {
+    showStatus(res.discardedCount > 0 ? `Put ${res.discardedCount} inactive tab${res.discardedCount === 1 ? '' : 's'} to sleep (freed RAM)` : 'All eligible inactive tabs already sleeping');
+    await loadState();
+  }
+};
+
+el.sleepAllBtn?.addEventListener('click', handleSleepAllInactive);
+el.sleepQuickBtn?.addEventListener('click', handleSleepAllInactive);
+
+el.cleanAgePills?.querySelectorAll('.age-pill').forEach((pill) => {
+  pill.addEventListener('click', async () => {
+    const mins = Number(pill.dataset.minutes);
+    selectedCleanMinutes = mins;
+    excludedStaleIds.clear();
+    if (currentState?.settings) {
+      const nextSettings = { ...currentState.settings, cleanIdleMinutes: mins };
+      await sendMsg({ type: 'SAVE_SETTINGS', settings: nextSettings });
+    }
+    await loadState();
+  });
+});
+
+async function runAiCleanupFind(instruction) {
+  const text = String(instruction || '').trim();
+  if (!text) return;
+  el.aiCleanFindBtn.disabled = true;
+  el.aiCleanFindBtn.textContent = 'Scanning…';
+  const res = await sendMsg({ type: 'FIND_TABS_BY_INSTRUCTION', instruction: text });
+  el.aiCleanFindBtn.disabled = false;
+  el.aiCleanFindBtn.textContent = 'Ask AI';
+
+  if (!res.ok) {
+    showStatus(res.error || 'Could not inspect tabs', { isError: true });
+    return;
+  }
+  excludedAiCleanIds.clear();
+  lastAiMatches = res;
+  renderAiCleanPreview();
+  if (res.aiError) {
+    showStatus(`Used local fallback (${res.aiError})`, { isError: true });
+  }
+}
+
+el.aiCleanForm?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  runAiCleanupFind(el.aiCleanInput.value);
+});
+
+el.aiCleanChips?.querySelectorAll('.hint-chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    el.aiCleanInput.value = chip.dataset.prompt || '';
+    runAiCleanupFind(el.aiCleanInput.value);
+  });
+});
+
+el.aiCleanClearBtn?.addEventListener('click', () => {
+  lastAiMatches = null;
+  excludedAiCleanIds.clear();
+  el.aiCleanInput.value = '';
+  renderAiCleanPreview();
+});
+
+el.aiCleanSleepBtn?.addEventListener('click', async () => {
+  const tabIds = getSelectedAiTabIds();
+  if (!tabIds.length) return;
+  const res = await sendMsg({ type: 'SLEEP_TABS', mode: 'explicit', tabIds });
+  if (res.ok) {
+    showStatus(`Put ${res.discardedCount} matched tab${res.discardedCount === 1 ? '' : 's'} to sleep`);
+    await loadState();
+  }
+});
+
+el.aiCleanCloseBtn?.addEventListener('click', async () => {
+  const tabIds = getSelectedAiTabIds();
+  if (!tabIds.length) return;
+  el.aiCleanCloseBtn.disabled = true;
+  const res = await sendMsg({
+    type: 'CLOSE_MATCHED_TABS',
+    tabIds,
+    summary: `Closed ${tabIds.length} AI-matched tab${tabIds.length === 1 ? '' : 's'}`,
+  });
+  el.aiCleanCloseBtn.disabled = false;
+  if (res.ok) {
+    lastAiMatches = null;
+    excludedAiCleanIds.clear();
+    renderAiCleanPreview();
+    showStatus(`Closed ${res.closedCount} matched tab${res.closedCount === 1 ? '' : 's'}`, { canUndo: res.closedCount > 0 });
+    await loadState();
+  } else {
+    showStatus(res.error || 'Close failed', { isError: true });
+  }
+});
+
+el.sleepStaleBtn?.addEventListener('click', async () => {
+  const tabIds = getSelectedStaleTabIds();
+  const res = await sendMsg({
+    type: 'SWEEP_STALE',
+    action: 'sleep',
+    tabIds,
+    idleMinutes: selectedCleanMinutes,
+  });
+  if (res.ok) {
+    showStatus(`Put ${res.affected} idle tab${res.affected === 1 ? '' : 's'} to sleep`);
+    await loadState();
+  }
+});
+
+el.archiveStaleBtn.addEventListener('click', async () => {
+  const tabIds = getSelectedStaleTabIds();
+  const res = await sendMsg({
+    type: 'SWEEP_STALE',
+    action: 'archive',
+    tabIds,
+    idleMinutes: selectedCleanMinutes,
+  });
+  if (res.ok) {
+    excludedStaleIds.clear();
+    showStatus(`Archived ${res.affected} idle tab${res.affected === 1 ? '' : 's'}`, { canUndo: res.affected > 0 });
     await loadState();
   }
 });
 
 el.closeStaleBtn.addEventListener('click', async () => {
-  const res = await sendMsg({ type: 'SWEEP_STALE', action: 'close' });
+  const tabIds = getSelectedStaleTabIds();
+  const res = await sendMsg({
+    type: 'SWEEP_STALE',
+    action: 'close',
+    tabIds,
+    idleMinutes: selectedCleanMinutes,
+  });
   if (res.ok) {
-    showStatus(`Closed ${res.affected} stale tab${res.affected === 1 ? '' : 's'}`, { canUndo: res.affected > 0 });
+    excludedStaleIds.clear();
+    showStatus(`Closed ${res.affected} idle tab${res.affected === 1 ? '' : 's'}`, { canUndo: res.affected > 0 });
     await loadState();
   }
 });
@@ -870,7 +1184,8 @@ el.collapseBtn.addEventListener('click', async () => {
     showStatus(res.error || 'Collapse failed', { isError: true });
     return;
   }
-  showStatus(res.affected > 0 ? `Collapsed ${res.affected} groups` : 'No active groups to collapse');
+  const sleepSuffix = res.sleptCount > 0 ? ` · ${res.sleptCount} slept` : '';
+  showStatus(res.affected > 0 ? `Collapsed ${res.affected} groups${sleepSuffix}` : 'No active groups to collapse');
   await loadState();
 });
 

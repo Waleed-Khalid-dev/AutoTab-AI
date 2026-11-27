@@ -3,7 +3,7 @@
   "name": "AutoTab AI — Smart Tab Groups & Duplicate Cleaner",
   "short_name": "AutoTab AI",
   "version": "1.0.0",
-  "description": "One-click AI and rule-based tab grouping into colored topic groups, safe duplicate tab closing, undo snapshots, group history, and stale tab sweeping.",
+  "description": "One-click AI and rule-based tab grouping, safe duplicate cleanup, active idle-tab memory saver, natural-language AI tab cleanup, undo snapshots, and group history.",
   "minimum_chrome_version": "110",
   "icons": {
     "16": "assets/icons/icon-16.png",

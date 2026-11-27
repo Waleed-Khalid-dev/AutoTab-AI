@@ -30,6 +30,10 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
             AI Classification
           </button>
+          <button type="button" class="nav-item" data-section="memory">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            Memory &amp; Cleanup
+          </button>
           <button type="button" class="nav-item" data-section="automation">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             Auto-Tidy & Backup
@@ -344,6 +348,68 @@
           <div class="list-card pad-12" id="aiTelemetryBox">
             <div class="telemetry-header">Last AI Run Telemetry</div>
             <div class="telemetry-body" id="aiTelemetrySummary">No AI classification run recorded yet. Run Tidy Tabs with Hybrid or Deep Semantic mode to inspect live API usage.</div>
+          </div>
+        </section>
+
+        <!-- SECTION: MEMORY & CLEANUP -->
+        <section class="section" id="sec-memory">
+          <div class="section-head">
+            <h2>Memory Saver &amp; Idle Cleanup</h2>
+            <p class="hint">Put idle tabs into Chromium's native sleeping state (chrome.tabs.discard) to free renderer RAM while keeping your tab groups intact.</p>
+          </div>
+
+          <div class="list-card">
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Enable Auto-Sleep for idle tabs</div>
+                <div class="setting-desc">Periodically sleep inactive tabs beyond the configured timeout to reclaim RAM automatically.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="memorySaverEnabled" />
+            </label>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Sleep tabs after idle duration</div>
+                <div class="setting-desc">Put tabs to sleep when untouched longer than this threshold.</div>
+              </div>
+              <select id="memoryIdleMinutes">
+                <option value="10">10 minutes</option>
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes (Recommended)</option>
+                <option value="60">1 hour</option>
+                <option value="120">2 hours</option>
+                <option value="360">6 hours</option>
+                <option value="720">12 hours</option>
+                <option value="1440">24 hours</option>
+              </select>
+            </div>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Auto-sleep tabs when groups collapse</div>
+                <div class="setting-desc">Immediately free RAM inside any group folded via Collapse or Tidy Tabs.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="sleepOnGroupCollapse" />
+            </label>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Protect pinned tabs from sleeping</div>
+                <div class="setting-desc">Keep pinned tabs awake in memory.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="memoryProtectPinned" />
+            </label>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Protect audio / video tabs</div>
+                <div class="setting-desc">Never discard tabs currently playing media or audio.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="memoryProtectAudible" />
+            </label>
+            <div class="setting-row setting-row-col">
+              <div class="setting-info">
+                <div class="setting-title">Protected domains (never auto-sleep)</div>
+                <div class="setting-desc">Comma or line-separated domains to keep awake (e.g. WhatsApp, Gmail, Meet).</div>
+              </div>
+              <textarea id="memoryWhitelistDomains" rows="3" placeholder="web.whatsapp.com&#10;mail.google.com&#10;meet.google.com"></textarea>
+            </div>
           </div>
         </section>
 

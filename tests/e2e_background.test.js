@@ -145,6 +145,13 @@ function createChromeMock() {
         }
         state.groups = state.groups.filter((g) => state.tabs.some((t) => t.groupId === g.id));
       },
+      discard: async (tabId) => {
+        const t = state.tabs.find((x) => x.id === tabId);
+        if (!t) throw new Error('Tab missing');
+        t.discarded = true;
+        return t;
+      },
+      onActivated: { addListener: () => {} },
       onCreated: { addListener: () => {} },
       onRemoved: { addListener: () => {} },
       onUpdated: { addListener: () => {} },
@@ -364,4 +371,31 @@ test('full A-to-Z background service worker lifecycle: tidy, dedupe, undo, stale
     );
     assert.equal(state.tabs.length, dupBefore);
   }
+
+  // 13. Memory Saver: Collapse puts inactive grouped tabs to sleep + SLEEP_TABS + FIND_TABS_BY_INSTRUCTION + CLOSE_MATCHED_TABS + Undo
+  await dispatch(state, { type: 'RUN_TIDY', dryRun: false, windowId: 1 });
+  const collapseRes = await dispatch(state, { type: 'GROUP_OP', op: 'collapse', windowId: 1 });
+  assert.equal(collapseRes.ok, true);
+  assert.ok(collapseRes.sleptCount > 0, 'Collapse must sleep inactive grouped tabs when sleepOnGroupCollapse is enabled');
+
+  const sleepAllRes = await dispatch(state, { type: 'SLEEP_TABS', mode: 'allInactive', windowId: 1 });
+  assert.equal(sleepAllRes.ok, true);
+
+  const findRes = await dispatch(state, {
+    type: 'FIND_TABS_BY_INSTRUCTION',
+    instruction: 'close rust wiki tab',
+    windowId: 1,
+  });
+  assert.equal(findRes.ok, true);
+  assert.ok(findRes.matches.some((m) => (m.url || '').includes('Rust')), 'Expected local instruction match for Rust tab');
+
+  const beforeCloseMatched = state.tabs.length;
+  const closeIds = findRes.matches.map((m) => m.id);
+  const closeMatched = await dispatch(state, { type: 'CLOSE_MATCHED_TABS', tabIds: closeIds, windowId: 1 });
+  assert.equal(closeMatched.ok, true);
+  assert.equal(closeMatched.closedCount, closeIds.length);
+  assert.equal(state.tabs.length, beforeCloseMatched - closeIds.length);
+
+  await dispatch(state, { type: 'UNDO_LAST' });
+  assert.equal(state.tabs.length, beforeCloseMatched);
 });

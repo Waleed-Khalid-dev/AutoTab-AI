@@ -83,7 +83,7 @@
       <nav class="tabs-nav" role="tablist">
         <button type="button" class="tab-btn active" data-panel="groups">Groups <span class="tab-count" id="groupsCountBadge">0</span></button>
         <button type="button" class="tab-btn" data-panel="dupes">Dupes <span class="tab-count" id="dupesCountBadge">0</span></button>
-        <button type="button" class="tab-btn" data-panel="stale">Stale <span class="tab-count" id="staleCountBadge">0</span></button>
+        <button type="button" class="tab-btn" data-panel="stale">Clean <span class="tab-count" id="staleCountBadge">0</span></button>
         <button type="button" class="tab-btn" data-panel="history">History <span class="tab-count" id="historyCountBadge">0</span></button>
         <button type="button" class="tab-btn" data-panel="sessions">Sessions</button>
       </nav>
@@ -106,9 +106,58 @@
         </section>
 
         <section class="panel" id="panel-stale">
+          <div class="memory-bar">
+            <div class="memory-summary">
+              <span class="memory-dot"></span>
+              <span id="memorySummaryText">Checking memory state…</span>
+            </div>
+            <div class="memory-actions">
+              <button type="button" class="btn-ghost-xs" id="sleepIdleBtn" title="Discard tabs idle longer than your Auto-Sleep setting">Sleep Idle</button>
+              <button type="button" class="btn-apply-xs" id="sleepAllBtn" title="Discard all inactive unprotected tabs right now to free maximum RAM">Sleep All</button>
+            </div>
+          </div>
+
+          <div class="ai-clean-card">
+            <form class="ai-clean-form" id="aiCleanForm">
+              <input type="text" id="aiCleanInput" placeholder="Tell AI what to close (e.g. emulator & game tabs)…" maxlength="160" />
+              <button type="submit" class="btn-apply" id="aiCleanFindBtn">Ask AI</button>
+            </form>
+            <div class="chip-row" id="aiCleanChips">
+              <button type="button" class="hint-chip" data-prompt="close all tabs related to emulators or games">Games &amp; Emulators</button>
+              <button type="button" class="hint-chip" data-prompt="close YouTube video tabs">YouTube</button>
+              <button type="button" class="hint-chip" data-prompt="close shopping and product pages">Shopping</button>
+              <button type="button" class="hint-chip" data-prompt="close old search and docs tabs">Search &amp; Docs</button>
+            </div>
+            <div class="inline-toolbar hidden" id="aiCleanResultRow">
+              <span class="muted-hint" id="aiCleanHint">0 matched</span>
+              <div class="toolbar-actions">
+                <button type="button" class="btn-ghost-sm" id="aiCleanClearBtn">Clear</button>
+                <button type="button" class="btn-ghost-sm" id="aiCleanSleepBtn">Sleep</button>
+                <button type="button" class="btn-danger-sm" id="aiCleanCloseBtn">Close 0</button>
+              </div>
+            </div>
+            <div id="aiCleanList" class="tree-box"></div>
+          </div>
+
+          <div class="age-filter-row">
+            <span class="muted-hint">Idle longer than:</span>
+            <div class="age-pills" id="cleanAgePills">
+              <button type="button" class="age-pill" data-minutes="15">15m</button>
+              <button type="button" class="age-pill" data-minutes="60">1h</button>
+              <button type="button" class="age-pill" data-minutes="360">6h</button>
+              <button type="button" class="age-pill" data-minutes="1440">1d</button>
+              <button type="button" class="age-pill" data-minutes="4320">3d</button>
+              <button type="button" class="age-pill" data-minutes="10080">7d</button>
+            </div>
+          </div>
+
           <div class="inline-toolbar hidden" id="staleActionsRow">
-            <button type="button" class="btn-ghost-sm" id="archiveStaleBtn">Archive to "Stale"</button>
-            <button type="button" class="btn-danger-sm" id="closeStaleBtn">Close Stale</button>
+            <span class="muted-hint" id="staleSelectedHint">0 selected</span>
+            <div class="toolbar-actions">
+              <button type="button" class="btn-ghost-sm" id="sleepStaleBtn">Sleep</button>
+              <button type="button" class="btn-ghost-sm" id="archiveStaleBtn">Archive</button>
+              <button type="button" class="btn-danger-sm" id="closeStaleBtn">Close 0</button>
+            </div>
           </div>
           <div id="staleList" class="tree-box"></div>
         </section>
@@ -140,6 +189,7 @@
           <button type="button" class="tool-btn" id="collapseBtn" title="Collapse all tab groups">Collapse</button>
           <button type="button" class="tool-btn" id="expandBtn" title="Expand all tab groups">Expand</button>
           <button type="button" class="tool-btn" id="sortBtn" title="Sort tabs alphabetically inside groups">Sort</button>
+          <button type="button" class="tool-btn" id="sleepQuickBtn" title="Sleep all inactive tabs to save RAM">Sleep</button>
         </div>
       </footer>
     </div>

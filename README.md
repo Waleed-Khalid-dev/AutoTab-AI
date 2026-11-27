@@ -56,10 +56,15 @@ Modern browsing quickly spirals into dozens of unorganized tabs—emails mixed w
 
 <div align="center">
 
-| 📂 Instant Grouping & AI Attribution | 🕘 Persistent Group History |
+| 📂 Instant Grouping & AI Attribution | 🧹 Memory Saver & AI Cleanup Hub |
 | :---: | :---: |
-| <img src="assets/screenshots/popup-groups.png" width="380" alt="Popup Groups & AI Telemetry" /> | <img src="assets/screenshots/popup-history.png" width="380" alt="Popup Group History Tab" /> |
-| *Color-coded topic groups, per-tab search, AI telemetry footer, and instant Undo.* | *Tracks created, closed, ungrouped, and browser-deleted groups for one-click restore.* |
+| <img src="assets/screenshots/popup-groups.png" width="380" alt="Popup Groups & AI Telemetry" /> | <img src="assets/screenshots/popup-clean.png" width="380" alt="Clean Hub — AI Prompt Closer & Memory Sleep" /> |
+| *Color-coded topic groups, per-group sleep/close actions, and instant Undo.* | *Sleep idle tabs in RAM, filter old tabs (`15m–7d`), or tell AI which tabs to close.* |
+
+| 🕘 Persistent Group History | 🌙 Memory Saver Preferences |
+| :---: | :---: |
+| <img src="assets/screenshots/popup-history.png" width="380" alt="Popup Group History Tab" /> | <img src="assets/screenshots/options-memory.png" width="440" alt="Memory Saver & Auto-Sleep Settings" /> |
+| *Tracks created, closed, ungrouped, and browser-deleted groups for restore.* | *Configure idle sleep timers, auto-sleep on group collapse, and protected sites.* |
 
 | 🧠 Hybrid AI & Live Model Picker | 🏷️ 25 Categories & Custom Rule Tester |
 | :---: | :---: |
@@ -86,11 +91,15 @@ Modern browsing quickly spirals into dozens of unorganized tabs—emails mixed w
 - **Restore Anytime:** Reopen an entire historical group with its original name and color, or click a single tab inside any history entry to reopen just that page.
 - **Multi-Step Undo Stack:** Instantly reverts tidying, duplicate closing (reopening closed tabs at their prior positions), ungrouping, sorting, or stale sweeping.
 
-### 4. Workspace Power Tools
-- **Stale Tab Sweeper:** Detects tabs idle past a configurable threshold (12h–14d) and archives them into a collapsed `"Stale"` group or closes them safely.
-- **Session Snapshots:** Save entire windows and tab group layouts as named workspaces and reopen them in a new window later.
-- **Quick Group Bar:** One-click `Ungroup`, `Collapse`, `Expand`, `Sort`, live fuzzy filtering across tabs/domains/groups, and inline group color cycling.
-- **Auto-Tidy Schedules:** Optional background periodic intervals (`chrome.alarms`) or post-load auto-grouping.
+### 4. Active Tab Memory Saver (`chrome.tabs.discard`)
+- **Zero-RAM Sleeping Tabs:** Uses Chromium's native `chrome.tabs.discard()` to freeze idle renderer processes and reclaim gigabytes of RAM while keeping every tab inside its colored group with its title and favicon intact.
+- **Auto-Sleep & Collapse-to-Sleep:** Automatically sleeps tabs untouched past your configured timer (`30m` default, `10m–24h`) via `chrome.alarms`, sleeps groups the moment you collapse them, or sleeps any group/window in one click via per-group moon icons and the **Sleep** bar.
+- **Safety Guardrails:** Strictly spares the active tab, pinned tabs, audio/video tabs, and customizable protected domains (e.g. `web.whatsapp.com`, `mail.google.com`, `meet.google.com`).
+
+### 5. Natural-Language AI Tab Cleanup & Age Sweeper (`Clean`)
+- **Tell AI What to Close:** Type instructions like *"close all tabs related to emulators or games"* or *"close old YouTube video tabs"* and inspect a pre-checked preview list with 1-line AI reasons before clicking **Close Matched** (works via Gemini/OpenAI/Ollama or smart local keyword matching).
+- **One-Click Idle Age Sweeper:** Filter untouched tabs (`15m`, `1h`, `6h`, `1d`, `3d`, `7d`) with checkboxes to bulk-close, put to sleep, or archive into a collapsed `"Stale"` group—backed by strict **Undo** snapshots.
+- **Session Snapshots & Quick Group Bar:** Save windows as named workspaces and run `Ungroup`, `Collapse`, `Expand`, `Sort`, or `Sleep` globally.
 
 ---
 

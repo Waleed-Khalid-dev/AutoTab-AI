@@ -3,9 +3,11 @@ import {
   buildAiPrompt,
   classifyUnknownTabsWithAI,
   fetchAvailableModels,
+  findTabsByInstruction,
   invokeAiProvider,
 } from './ai_classifier.js';
 import { planDuplicates } from './deduplicator.js';
+import { getTabsOlderThan, isTabDiscardEligible, planMemorySleep } from './memory_manager.js';
 import { buildSnapshotPayload, planTidy } from './tidier.js';
 import {
   clearGroupHistory,
@@ -13,6 +15,7 @@ import {
   deleteSessionSnapshot,
   getAiTelemetry,
   getGroupHistory,
+  getLastAccessedMap,
   getLiveGroupCache,
   getSavedSessions,
   getSettings,
@@ -24,9 +27,11 @@ import {
   saveLiveGroupCache,
   saveSessionSnapshot,
   saveSettings,
+  updateLastAccessedEntry,
 } from './storage.js';
 
 const AUTO_TIDY_ALARM = 'tabtidy_auto_tidy';
+const AUTO_SLEEP_ALARM = 'autotab_auto_sleep';
 let settledTimer = null;
 let cacheSyncTimer = null;
 const aiResultCache = new Map(); // cacheKey -> { cls, expiresAt }
@@ -298,6 +303,11 @@ async function applyTidyPlan(plan, tabs, groups, settings) {
         collapsed: Boolean(groupPlan.collapsed),
       });
 
+      if (groupPlan.collapsed && settings.memorySaver?.sleepOnGroupCollapse) {
+        const sleepIds = validFresh.filter((t) => isTabDiscardEligible(t, settings.memorySaver)).map((t) => t.id);
+        await discardTabIds(sleepIds);
+      }
+
       await recordGroupHistoryEntry({
         title: groupPlan.title,
         color: groupPlan.color,
@@ -568,6 +578,86 @@ async function restoreSnapshot(snapshot, { openInNewWindow = false } = {}) {
   return { ok: true, restoredTabsCount };
 }
 
+async function discardTabIds(tabIds = []) {
+  let discardedCount = 0;
+  for (const id of tabIds) {
+    try {
+      const updated = await chrome.tabs.discard(id);
+      if (updated?.discarded) discardedCount += 1;
+      else discardedCount += 1;
+    } catch {
+      // System tabs, active tabs, or un-discardable tabs are skipped safely
+    }
+  }
+  return discardedCount;
+}
+
+async function runSleepTabs(options = {}) {
+  const settings = await getSettings();
+  const [{ tabs }, fallbackMap] = await Promise.all([
+    getScopedTabsAndGroups(settings, options.windowId ?? null),
+    getLastAccessedMap(),
+  ]);
+  const plan = planMemorySleep(tabs, Date.now(), settings, fallbackMap, {
+    idleMinutes: options.idleMinutes,
+    forceAllInactive: options.mode === 'allInactive',
+    groupId: options.groupId ?? null,
+    tabIds: options.tabIds ?? null,
+  });
+  const discardedCount = await discardTabIds(plan.sleepTabIds);
+  await syncLiveGroupCacheNow();
+  return {
+    ok: true,
+    discardedCount,
+    attemptedCount: plan.sleepTabIds.length,
+  };
+}
+
+async function closeTabsWithUndo(removable = [], allTabs = [], groups = [], actionType = 'closeGroup', summary = '') {
+  if (!removable.length) return { ok: true, closedCount: 0 };
+
+  const affectedGroupIds = [...new Set(removable.map((t) => t.groupId).filter((id) => id != null && id !== -1))];
+  suppressGroupHistory(affectedGroupIds);
+
+  const removeSet = new Set(removable.map((t) => t.id));
+  for (const grpId of affectedGroupIds) {
+    const grp = groups.find((g) => g.id === grpId);
+    const members = allTabs.filter((t) => t.groupId === grpId && !t.pinned);
+    const closedMembers = members.filter((t) => removeSet.has(t.id));
+    if (closedMembers.length > 0 && closedMembers.length === members.length) {
+      await recordGroupHistoryEntry({
+        title: grp?.title || 'Untitled Group',
+        color: grp?.color || 'grey',
+        action: 'closed',
+        tabs: closedMembers,
+      });
+    }
+  }
+
+  const snapshot = buildSnapshotPayload(Array.isArray(allTabs) ? allTabs : [], groups, actionType, summary);
+  snapshot.closedTabIds = removable.map((t) => t.id);
+  await pushUndoSnapshot(snapshot);
+  suppressGroupHistory(groups.map((g) => g.id));
+
+  let closedCount = 0;
+  try {
+    await chrome.tabs.remove(removable.map((t) => t.id));
+    closedCount = removable.length;
+  } catch {
+    for (const t of removable) {
+      try {
+        await chrome.tabs.remove(t.id);
+        closedCount += 1;
+      } catch {
+        // Skip tab already closed concurrently
+      }
+    }
+  }
+  await syncLiveGroupCacheNow();
+  await refreshBadge();
+  return { ok: true, closedCount, snapshot };
+}
+
 async function runGroupOperation(op, windowId = null) {
   const settings = await getSettings();
   const { tabs, groups } = await getScopedTabsAndGroups(settings, windowId);
@@ -601,7 +691,14 @@ async function runGroupOperation(op, windowId = null) {
     for (const g of groups) {
       await chrome.tabGroups.update(g.id, { collapsed });
     }
-    return { ok: true, affected: groups.length };
+    let sleptCount = 0;
+    if (collapsed && settings.memorySaver?.sleepOnGroupCollapse) {
+      const sleepIds = tabs
+        .filter((t) => t.groupId !== -1 && isTabDiscardEligible(t, settings.memorySaver))
+        .map((t) => t.id);
+      sleptCount = await discardTabIds(sleepIds);
+    }
+    return { ok: true, affected: groups.length, sleptCount };
   }
 
   if (op === 'sort') {
@@ -624,55 +721,69 @@ async function runGroupOperation(op, windowId = null) {
   return { ok: false, error: 'Unknown group operation' };
 }
 
-async function getStaleTabs(settings, windowId = null) {
-  const { tabs } = await getScopedTabsAndGroups(settings, windowId);
-  const thresholdMs = Math.max(1, Number(settings.staleThresholdHours || 72)) * 3600 * 1000;
-  const now = Date.now();
-  return tabs.filter((t) => {
-    if (t.pinned || t.active || t.audible) return false;
-    if (!t.lastAccessed) return false;
-    return now - t.lastAccessed >= thresholdMs;
-  });
+async function getStaleTabs(settings, windowId = null, idleMinutesOverride = null) {
+  const [{ tabs }, fallbackMap] = await Promise.all([
+    getScopedTabsAndGroups(settings, windowId),
+    getLastAccessedMap(),
+  ]);
+  const minutes =
+    idleMinutesOverride != null
+      ? Math.max(1, Number(idleMinutesOverride))
+      : Math.max(1, Number(settings.cleanIdleMinutes || (settings.staleThresholdHours || 72) * 60));
+  return getTabsOlderThan(tabs, Date.now(), minutes, fallbackMap, settings);
 }
 
-async function sweepStaleTabs(action = 'archive', tabIds = null, windowId = null) {
+async function sweepStaleTabs(action = 'archive', tabIds = null, windowId = null, idleMinutesOverride = null) {
   const settings = await getSettings();
   const { tabs, groups } = await getScopedTabsAndGroups(settings, windowId);
-  const stale = await getStaleTabs(settings, windowId);
+  const stale = await getStaleTabs(settings, windowId, idleMinutesOverride);
   const targetSet = tabIds ? new Set(tabIds) : new Set(stale.map((t) => t.id));
   const targets = stale.filter((t) => targetSet.has(t.id));
   if (!targets.length) return { ok: true, affected: 0 };
 
+  if (action === 'sleep') {
+    const discardedCount = await discardTabIds(targets.map((t) => t.id));
+    await syncLiveGroupCacheNow();
+    return { ok: true, affected: discardedCount };
+  }
+
   const isClose = action === 'close';
+  if (isClose) {
+    const res = await closeTabsWithUndo(
+      targets,
+      tabs,
+      groups,
+      'closeStale',
+      `Closed ${targets.length} idle tab${targets.length === 1 ? '' : 's'}`,
+    );
+    return { ok: true, affected: res.closedCount, snapshot: res.snapshot };
+  }
+
   const snapshot = buildSnapshotPayload(
     tabs,
     groups,
-    isClose ? 'closeStale' : 'archiveStale',
-    `${isClose ? 'Closed' : 'Archived'} ${targets.length} stale tab${targets.length === 1 ? '' : 's'}`,
+    'archiveStale',
+    `Archived ${targets.length} stale tab${targets.length === 1 ? '' : 's'}`,
   );
-  if (isClose) {
-    snapshot.closedTabIds = targets.map((t) => t.id);
-  }
   await pushUndoSnapshot(snapshot);
   suppressGroupHistory(groups.map((g) => g.id));
 
-  if (action === 'close') {
-    await chrome.tabs.remove(targets.map((t) => t.id));
-  } else {
-    const byWin = new Map();
-    for (const t of targets) {
-      if (!byWin.has(t.windowId)) byWin.set(t.windowId, []);
-      byWin.get(t.windowId).push(t.id);
+  const byWin = new Map();
+  for (const t of targets) {
+    if (!byWin.has(t.windowId)) byWin.set(t.windowId, []);
+    byWin.get(t.windowId).push(t.id);
+  }
+  for (const [winId, ids] of byWin.entries()) {
+    const existingArchive = groups.find((g) => g.windowId === winId && (g.title || '').toLowerCase() === 'stale');
+    let groupId = existingArchive?.id;
+    if (groupId != null) {
+      await chrome.tabs.group({ groupId, tabIds: ids });
+    } else {
+      groupId = await chrome.tabs.group({ createProperties: { windowId: winId }, tabIds: ids });
     }
-    for (const [winId, ids] of byWin.entries()) {
-      const existingArchive = groups.find((g) => g.windowId === winId && (g.title || '').toLowerCase() === 'stale');
-      let groupId = existingArchive?.id;
-      if (groupId != null) {
-        await chrome.tabs.group({ groupId, tabIds: ids });
-      } else {
-        groupId = await chrome.tabs.group({ createProperties: { windowId: winId }, tabIds: ids });
-      }
-      await chrome.tabGroups.update(groupId, { title: 'Stale', color: 'grey', collapsed: true });
+    await chrome.tabGroups.update(groupId, { title: 'Stale', color: 'grey', collapsed: true });
+    if (settings.memorySaver?.sleepOnGroupCollapse) {
+      await discardTabIds(ids.filter((id) => !targets.find((t) => t.id === id)?.discarded));
     }
   }
 
@@ -701,12 +812,16 @@ async function refreshBadge() {
   }
 }
 
-async function syncAutoTidyAlarm() {
+async function syncAlarms() {
   const settings = await getSettings();
   await chrome.alarms.clear(AUTO_TIDY_ALARM);
+  await chrome.alarms.clear(AUTO_SLEEP_ALARM);
   if (settings.autoTidyMode === 'interval') {
     const period = Math.max(5, Number(settings.autoTidyIntervalMinutes || 15));
     await chrome.alarms.create(AUTO_TIDY_ALARM, { periodInMinutes: period });
+  }
+  if (settings.memorySaver?.enabled) {
+    await chrome.alarms.create(AUTO_SLEEP_ALARM, { periodInMinutes: 5 });
   }
 }
 
@@ -714,6 +829,7 @@ function buildActiveGroups(tabs, groups, classifications) {
   return groups
     .map((g) => {
       const sourceCounts = { ai: 0, custom: 0, local: 0 };
+      let sleepingCount = 0;
       const memberTabs = tabs
         .filter((t) => t.groupId === g.id && !t.pinned)
         .sort((a, b) => (a.index || 0) - (b.index || 0))
@@ -721,6 +837,7 @@ function buildActiveGroups(tabs, groups, classifications) {
           const cls = classifications.get(t.id);
           const source = cls?.source === 'ai' ? 'ai' : cls?.source === 'custom' ? 'custom' : 'local';
           sourceCounts[source] = (sourceCounts[source] || 0) + 1;
+          if (t.discarded) sleepingCount += 1;
           return { ...t, _clsSource: source };
         });
 
@@ -730,20 +847,29 @@ function buildActiveGroups(tabs, groups, classifications) {
         color: g.color || 'grey',
         existingGroup: g,
         sourceCounts,
+        sleepingCount,
         tabs: memberTabs,
       };
     })
     .filter((g) => g.tabs.length > 0);
 }
 
-async function getPopupState(windowId = null) {
+async function getPopupState(windowId = null, idleMinutesOverride = null) {
   const settings = await getSettings();
-  const { tabs, groups } = await getScopedTabsAndGroups(settings, windowId);
+  const [{ tabs, groups }, fallbackMap] = await Promise.all([
+    getScopedTabsAndGroups(settings, windowId),
+    getLastAccessedMap(),
+  ]);
   const { classifications } = await classifyTabsHybrid(tabs, settings, false);
   const tidyPlan = planTidy(tabs, groups, classifications, settings);
   const activeGroups = buildActiveGroups(tabs, groups, classifications);
   const dedupePlan = planDuplicates(tabs, settings);
-  const staleTabs = await getStaleTabs(settings, windowId);
+  const cleanMinutes =
+    idleMinutesOverride != null
+      ? Math.max(1, Number(idleMinutesOverride))
+      : Math.max(1, Number(settings.cleanIdleMinutes || (settings.staleThresholdHours || 72) * 60));
+  const staleTabs = getTabsOlderThan(tabs, Date.now(), cleanMinutes, fallbackMap, settings);
+  const memoryPlan = planMemorySleep(tabs, Date.now(), settings, fallbackMap);
   const undoStack = await getUndoStack();
   const sessions = await getSavedSessions();
   const aiTelemetry = await getAiTelemetry();
@@ -752,12 +878,22 @@ async function getPopupState(windowId = null) {
   return {
     ok: true,
     settings,
+    cleanIdleMinutes: cleanMinutes,
     stats: {
       totalTabs: tabs.length,
       totalGroups: groups.length,
       ungroupedTabs: tabs.filter((t) => !t.pinned && t.groupId === -1).length,
       duplicateCount: dedupePlan.totalClosable,
       staleCount: staleTabs.length,
+      sleepingCount: memoryPlan.sleepingCount,
+      awakeCount: memoryPlan.awakeCount,
+    },
+    memoryStats: {
+      awakeCount: memoryPlan.awakeCount,
+      sleepingCount: memoryPlan.sleepingCount,
+      eligibleIdleCount: memoryPlan.sleepTabIds.length,
+      estimatedSavedMb: memoryPlan.estimatedSavedMb,
+      idleMinutes: settings.memorySaver?.idleMinutes ?? 30,
     },
     activeGroups,
     tidyPreview: tidyPlan,
@@ -814,13 +950,13 @@ async function restoreHistoryGroup(entryId) {
 }
 
 chrome.runtime.onInstalled.addListener(async () => {
-  await syncAutoTidyAlarm();
+  await syncAlarms();
   await syncLiveGroupCacheNow();
   await refreshBadge();
 });
 
 chrome.runtime.onStartup.addListener(async () => {
-  await syncAutoTidyAlarm();
+  await syncAlarms();
   await syncLiveGroupCacheNow();
   await refreshBadge();
 });
@@ -828,10 +964,22 @@ chrome.runtime.onStartup.addListener(async () => {
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === AUTO_TIDY_ALARM) {
     await runTidy({ dryRun: false, useAi: false });
+  } else if (alarm.name === AUTO_SLEEP_ALARM) {
+    const settings = await getSettings();
+    if (settings.memorySaver?.enabled) {
+      await runSleepTabs({ mode: 'idle' });
+    }
   }
 });
 
-chrome.tabs.onCreated.addListener(() => {
+chrome.tabs.onActivated?.addListener?.((activeInfo) => {
+  if (activeInfo?.tabId != null) {
+    updateLastAccessedEntry(activeInfo.tabId, Date.now()).catch(() => {});
+  }
+});
+
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab?.id != null) updateLastAccessedEntry(tab.id, Date.now()).catch(() => {});
   scheduleLiveGroupCacheSync();
   refreshBadge();
 });
@@ -893,7 +1041,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     switch (message?.type) {
       case 'GET_POPUP_STATE':
-        return getPopupState(message.windowId ?? null);
+        return getPopupState(message.windowId ?? null, message.idleMinutes ?? null);
       case 'RUN_TIDY':
         return runTidy({ dryRun: Boolean(message.dryRun), useAi: message.useAi !== false, windowId: message.windowId ?? null });
       case 'RUN_DEDUPE':
@@ -907,7 +1055,51 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       case 'GROUP_OP':
         return runGroupOperation(message.op, message.windowId ?? null);
       case 'SWEEP_STALE':
-        return sweepStaleTabs(message.action || 'archive', message.tabIds || null, message.windowId ?? null);
+        return sweepStaleTabs(message.action || 'archive', message.tabIds || null, message.windowId ?? null, message.idleMinutes ?? null);
+      case 'SLEEP_TABS':
+        return runSleepTabs({
+          windowId: message.windowId ?? null,
+          mode: message.mode || 'idle',
+          groupId: message.groupId ?? null,
+          tabIds: message.tabIds ?? null,
+          idleMinutes: message.idleMinutes ?? null,
+        });
+      case 'FIND_TABS_BY_INSTRUCTION': {
+        const settings = await getSettings();
+        const { tabs, groups } = await getScopedTabsAndGroups(settings, message.windowId ?? null);
+        const res = await findTabsByInstruction(tabs, groups, message.instruction, settings);
+        const tabMap = new Map(tabs.map((t) => [t.id, t]));
+        const enrichedMatches = (res.matches || [])
+          .map((m) => {
+            const t = tabMap.get(m.id);
+            if (!t) return null;
+            return {
+              id: t.id,
+              title: t.title || t.url || 'Untitled',
+              url: t.url || t.pendingUrl || '',
+              favIconUrl: t.favIconUrl || '',
+              lastAccessed: t.lastAccessed || 0,
+              discarded: Boolean(t.discarded),
+              reason: m.reason,
+            };
+          })
+          .filter(Boolean);
+        return { ...res, matches: enrichedMatches };
+      }
+      case 'CLOSE_MATCHED_TABS': {
+        const ids = Array.isArray(message.tabIds) ? message.tabIds.filter((id) => id != null) : [];
+        const settings = await getSettings();
+        const { tabs, groups } = await getScopedTabsAndGroups(settings, message.windowId ?? null);
+        const idSet = new Set(ids);
+        const removable = tabs.filter((t) => idSet.has(t.id) && !t.pinned);
+        return closeTabsWithUndo(
+          removable,
+          tabs,
+          groups,
+          'closeGroup',
+          message.summary || `Closed ${removable.length} matched tab${removable.length === 1 ? '' : 's'}`,
+        );
+      }
       case 'SAVE_SESSION': {
         const settings = await getSettings();
         const { tabs, groups } = await getScopedTabsAndGroups(settings, message.windowId ?? null);
@@ -928,7 +1120,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       case 'SAVE_SETTINGS': {
         aiResultCache.clear();
         const saved = await saveSettings(message.settings);
-        await syncAutoTidyAlarm();
+        await syncAlarms();
         await refreshBadge();
         return { ok: true, settings: saved };
       }
@@ -970,6 +1162,14 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           if (message.color !== undefined) patch.color = String(message.color);
           if (message.collapsed !== undefined) patch.collapsed = Boolean(message.collapsed);
           await chrome.tabGroups.update(message.groupId, patch);
+          if (patch.collapsed === true) {
+            const settings = await getSettings();
+            if (settings.memorySaver?.sleepOnGroupCollapse) {
+              const members = await chrome.tabs.query({ groupId: message.groupId });
+              const sleepIds = members.filter((t) => isTabDiscardEligible(t, settings.memorySaver)).map((t) => t.id);
+              await discardTabIds(sleepIds);
+            }
+          }
         }
         return { ok: true };
       }
@@ -984,44 +1184,13 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         if (!removable.length && message.groupId != null) {
           removable = tabs.filter((t) => t.groupId === message.groupId && !t.pinned);
         }
-        if (!removable.length) return { ok: true, closedCount: 0 };
-
-        const affectedGroupIds = [...new Set(removable.map((t) => t.groupId).filter((id) => id != null && id !== -1))];
-        suppressGroupHistory(affectedGroupIds);
-        const targetGrp = groups.find((g) => g.id === (message.groupId ?? affectedGroupIds[0]));
-        await recordGroupHistoryEntry({
-          title: message.title || targetGrp?.title || 'Untitled Group',
-          color: targetGrp?.color || 'grey',
-          action: 'closed',
-          tabs: removable,
-        });
-        const snapshot = buildSnapshotPayload(
+        return closeTabsWithUndo(
+          removable,
           tabs,
           groups,
           'closeGroup',
           `Closed ${removable.length} tabs in "${message.title || 'group'}"`,
         );
-        snapshot.closedTabIds = removable.map((t) => t.id);
-        await pushUndoSnapshot(snapshot);
-        suppressGroupHistory(groups.map((g) => g.id));
-
-        let closedCount = 0;
-        try {
-          await chrome.tabs.remove(removable.map((t) => t.id));
-          closedCount = removable.length;
-        } catch {
-          for (const t of removable) {
-            try {
-              await chrome.tabs.remove(t.id);
-              closedCount += 1;
-            } catch {
-              // Skip tab already closed concurrently
-            }
-          }
-        }
-        await syncLiveGroupCacheNow();
-        await refreshBadge();
-        return { ok: true, closedCount, snapshot };
       }
       case 'RESTORE_HISTORY_GROUP':
         return restoreHistoryGroup(message.entryId);

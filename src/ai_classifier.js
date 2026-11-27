@@ -441,3 +441,163 @@ export async function fetchAvailableModels(aiConfig = {}, fetchFn = globalThis.f
   throw new Error(`Unsupported AI provider: ${provider || 'none'}`);
 }
 
+const STOP_WORDS = new Set([
+  'the', 'all', 'tabs', 'tab', 'close', 'delete', 'remove', 'find', 'show', 'open', 'my',
+  'from', 'that', 'with', 'related', 'about', 'where', 'have', 'for', 'and', 'any', 'into',
+  'like', 'this', 'those', 'them', 'site', 'sites', 'page', 'pages', 'which', 'are', 'were',
+]);
+
+export function buildCleanupPrompt(enrichedTabsPayload, instruction) {
+  return [
+    'You are helping a user identify browser tabs matching their cleanup instruction.',
+    `User instruction: ${JSON.stringify(String(instruction || '').trim())}`,
+    'Inspect each tab title, domain, urlHint, group, and idleMinutes carefully.',
+    'For example, if the user asks to close emulator or game tabs, include BOTH game/emulator websites AND YouTube gameplay/emulator tutorials whose titles or URLs relate to that topic.',
+    'Return ONLY valid JSON matching: {"matches":[{"id":123,"reason":"Short 3-7 word explanation"}]}',
+    'Include ONLY tabs that truly match the instruction. If none match, return {"matches":[]}.',
+    'Tabs:',
+    JSON.stringify(enrichedTabsPayload),
+  ].join('\n');
+}
+
+export function parseCleanupMatches(rawText, validTabIds = new Set()) {
+  const parsed = extractJsonPayload(rawText);
+  const rows = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.matches)
+      ? parsed.matches
+      : Array.isArray(parsed?.tabs)
+        ? parsed.tabs
+        : [];
+  const seen = new Set();
+  const matches = [];
+  for (const row of rows) {
+    const id = Number(row?.id);
+    if (!Number.isFinite(id) || seen.has(id)) continue;
+    if (validTabIds.size > 0 && !validTabIds.has(id)) continue;
+    seen.add(id);
+    matches.push({
+      id,
+      reason: String(row?.reason || 'Matched instruction').trim().slice(0, 72),
+    });
+  }
+  return matches;
+}
+
+export function localInstructionMatch(enrichedTabs, instruction) {
+  const normalized = String(instruction || '').toLowerCase();
+  const rawTokens = normalized
+    .split(/[^a-z0-9+]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+  const tokens = [...new Set(rawTokens.flatMap((t) => (t.endsWith('s') && t.length > 3 ? [t, t.slice(0, -1)] : [t])))];
+  if (!tokens.length) return [];
+
+  const matches = [];
+  for (const tab of enrichedTabs) {
+    const hay = `${tab.title || ''} ${tab.domain || ''} ${tab.urlHint || ''} ${tab.group || ''}`.toLowerCase();
+    const hit = tokens.find((tok) => hay.includes(tok));
+    if (hit) {
+      matches.push({
+        id: tab.id,
+        reason: `Matched keyword "${hit}"`,
+      });
+    }
+  }
+  return matches;
+}
+
+/**
+ * Evaluate a natural-language cleanup instruction against open tabs.
+ * Uses configured AI backend when available, with automatic local keyword fallback.
+ */
+export async function findTabsByInstruction(
+  tabs = [],
+  groups = [],
+  instruction = '',
+  settings = {},
+  fetchFn = globalThis.fetch,
+  now = Date.now(),
+) {
+  const promptText = String(instruction || '').trim();
+  if (!promptText) {
+    return { ok: false, error: 'Enter an instruction describing which tabs to find.', matches: [], source: 'none' };
+  }
+
+  const groupNameById = new Map((groups || []).map((g) => [g.id, g.title || '']));
+  const stripQuery = settings.ai?.redactQueryParams !== false;
+  const allowPinned = /\bpinned\b/i.test(promptText);
+  const candidateTabs = tabs.filter((t) => {
+    if (!t || t.id == null) return false;
+    const url = t.url || t.pendingUrl || '';
+    if (!url || /^(chrome|brave|edge|about|devtools|view-source|chrome-extension):/i.test(url)) return false;
+    if (t.pinned && !allowPinned) return false;
+    return true;
+  });
+
+  if (!candidateTabs.length) {
+    return { ok: true, matches: [], source: 'none', latencyMs: 0 };
+  }
+
+  const payload = candidateTabs.map((t) => {
+    const redacted = redactTabForAI(t, stripQuery);
+    const idleMs = t.lastAccessed ? Math.max(0, now - t.lastAccessed) : 0;
+    return {
+      ...redacted,
+      group: groupNameById.get(t.groupId) || '',
+      idleMinutes: Math.round(idleMs / 60000),
+      discarded: Boolean(t.discarded),
+      audible: Boolean(t.audible),
+    };
+  });
+
+  const aiConfig = settings.ai || {};
+  const hasCloudKey =
+    (aiConfig.provider === 'gemini' || aiConfig.provider === 'openai') ? Boolean(aiConfig.apiKey?.trim()) : true;
+  const useAi = (aiConfig.mode ? aiConfig.mode !== 'off' : Boolean(aiConfig.enabled)) && hasCloudKey;
+
+  if (!useAi) {
+    return {
+      ok: true,
+      matches: localInstructionMatch(payload, promptText),
+      source: 'local',
+      latencyMs: 0,
+    };
+  }
+
+  const startedAt = Date.now();
+  const validIds = new Set(candidateTabs.map((t) => t.id));
+  const batchSize = 45;
+  const combined = [];
+  const seen = new Set();
+
+  try {
+    for (let i = 0; i < payload.length; i += batchSize) {
+      const batch = payload.slice(i, i + batchSize);
+      const aiPrompt = buildCleanupPrompt(batch, promptText);
+      const raw = await invokeAiProvider(aiPrompt, aiConfig, fetchFn);
+      for (const m of parseCleanupMatches(raw, validIds)) {
+        if (!seen.has(m.id)) {
+          seen.add(m.id);
+          combined.push(m);
+        }
+      }
+    }
+    return {
+      ok: true,
+      matches: combined,
+      source: 'ai',
+      latencyMs: Date.now() - startedAt,
+    };
+  } catch (err) {
+    // Graceful degrade to local matcher while bubbling AI warning
+    return {
+      ok: true,
+      matches: localInstructionMatch(payload, promptText),
+      source: 'local',
+      aiError: err?.message || 'AI cleanup lookup failed',
+      latencyMs: Date.now() - startedAt,
+    };
+  }
+}
+

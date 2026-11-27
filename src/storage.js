@@ -20,6 +20,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
   autoTidyMode: 'off', // 'off' | 'interval' | 'onSettled'
   autoTidyIntervalMinutes: 15,
   staleThresholdHours: 72,
+  cleanIdleMinutes: 1440,
+  memorySaver: {
+    enabled: true,
+    idleMinutes: 30,
+    sleepOnGroupCollapse: true,
+    protectPinned: true,
+    protectAudible: true,
+    whitelistDomains: ['web.whatsapp.com', 'mail.google.com', 'meet.google.com'],
+  },
   categoryPrefs: createDefaultCategoryPrefs(),
   customRules: [],
   ai: {
@@ -48,6 +57,7 @@ const KEYS = {
   AI_TELEMETRY: 'tabtidy_ai_telemetry_v1',
   GROUP_HISTORY: 'tabtidy_group_history_v1',
   LIVE_GROUP_CACHE: 'tabtidy_live_group_cache_v1',
+  LAST_ACCESSED: 'autotab_last_accessed_v1',
 };
 
 const MAX_UNDO_ITEMS = 12;
@@ -77,6 +87,13 @@ export function mergeWithDefaultSettings(raw = {}) {
         ...defaults.ai.cachedModels,
         ...(rawAi.cachedModels || {}),
       },
+    },
+    memorySaver: {
+      ...defaults.memorySaver,
+      ...(raw?.memorySaver || {}),
+      whitelistDomains: Array.isArray(raw?.memorySaver?.whitelistDomains)
+        ? raw.memorySaver.whitelistDomains
+        : defaults.memorySaver.whitelistDomains,
     },
     customRules: Array.isArray(raw?.customRules) ? raw.customRules : [],
   };
@@ -211,4 +228,23 @@ export async function getLiveGroupCache() {
 
 export async function saveLiveGroupCache(cacheObj) {
   await chrome.storage.local.set({ [KEYS.LIVE_GROUP_CACHE]: cacheObj || {} });
+}
+
+export async function getLastAccessedMap() {
+  const stored = await chrome.storage.local.get(KEYS.LAST_ACCESSED);
+  return stored[KEYS.LAST_ACCESSED] && typeof stored[KEYS.LAST_ACCESSED] === 'object'
+    ? stored[KEYS.LAST_ACCESSED]
+    : {};
+}
+
+export async function updateLastAccessedEntry(tabId, timestamp = Date.now(), pruneLiveIds = null) {
+  if (tabId == null) return;
+  const map = await getLastAccessedMap();
+  map[String(tabId)] = timestamp;
+  if (pruneLiveIds instanceof Set) {
+    for (const k of Object.keys(map)) {
+      if (!pruneLiveIds.has(Number(k))) delete map[k];
+    }
+  }
+  await chrome.storage.local.set({ [KEYS.LAST_ACCESSED]: map });
 }

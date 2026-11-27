@@ -442,6 +442,24 @@ function bindAllControls() {
   bindField('autoTidyIntervalMinutes', () => settings.autoTidyIntervalMinutes, (v) => (settings.autoTidyIntervalMinutes = v));
   bindField('staleThresholdHours', () => settings.staleThresholdHours, (v) => (settings.staleThresholdHours = Number(v)));
 
+  bindField('memorySaverEnabled', () => settings.memorySaver.enabled, (v) => (settings.memorySaver.enabled = v));
+  bindField('memoryIdleMinutes', () => String(settings.memorySaver.idleMinutes), (v) => (settings.memorySaver.idleMinutes = Number(v)));
+  bindField('sleepOnGroupCollapse', () => settings.memorySaver.sleepOnGroupCollapse, (v) => (settings.memorySaver.sleepOnGroupCollapse = v));
+  bindField('memoryProtectPinned', () => settings.memorySaver.protectPinned, (v) => (settings.memorySaver.protectPinned = v));
+  bindField('memoryProtectAudible', () => settings.memorySaver.protectAudible, (v) => (settings.memorySaver.protectAudible = v));
+
+  const wlEl = document.getElementById('memoryWhitelistDomains');
+  if (wlEl) {
+    wlEl.value = (settings.memorySaver.whitelistDomains || []).join('\n');
+    wlEl.addEventListener('input', () => {
+      settings.memorySaver.whitelistDomains = wlEl.value
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      persistSettings();
+    });
+  }
+
   renderAiModeCards();
   updateAiFieldVisibility();
   renderModelDropdown();

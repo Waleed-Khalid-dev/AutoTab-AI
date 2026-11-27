@@ -153,6 +153,18 @@ flowchart TD
 4. Click **Load unpacked** and select the cloned `AutoTab-AI` folder.
 5. Pin **AutoTab AI** to your toolbar and click **Tidy Tabs** or **Close Duplicates**.
 
+### Supercharge with AI (Optional — Highly Recommended)
+AutoTab AI groups tabs accurately offline out of the box, and becomes **dramatically smarter** when connected to an LLM (e.g., understanding exact YouTube video titles, GitHub repos, research PDFs, and splitting mixed tabs into semantic topics):
+1. Click the **⚙️ Settings** icon in the popup and open the **AI Classification** tab.
+2. Pick your preferred engine:
+   - **AI Deep Semantic** *(smartest)* — lets the LLM read page titles & split mixed sites (like YouTube videos, Reddit threads, and articles) by true topic.
+   - **Hybrid Fallback** — runs fast local rules first and sends only unknown/ambiguous tabs to AI.
+3. Choose a provider & add your key (stored locally in browser storage only):
+   - **Google Gemini API** — paste a free API key from [Google AI Studio](https://aistudio.google.com/apikey) and AutoTab AI automatically fetches your live Gemini models (such as `gemini-3.1-flash-lite` or `gemini-2.5-flash`).
+   - **OpenAI / Groq / OpenRouter / Custom** — enter your API key and endpoint URL for any OpenAI-compatible provider.
+   - **Ollama (100% Local AI)** — point to `http://localhost:11434` to auto-discover your local models privately with zero cloud calls.
+4. Click **Test AI Connection** to confirm everything responds cleanly.
+
 ### Run Automated Tests (Optional)
 Requires **Node.js 20+** (zero npm packages required):
 ```bash

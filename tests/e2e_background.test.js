@@ -217,6 +217,15 @@ test('full A-to-Z background service worker lifecycle: tidy, dedupe, undo, stale
   assert.equal(initState.stats.totalTabs, 7);
   assert.equal(initState.stats.duplicateCount, 1);
   assert.equal(initState.stats.staleCount, 1);
+  assert.equal(initState.activeGroups.length, 0);
+  assert.equal(initState.tidyPreview.totalGroupsCount, 2);
+
+  // 1b. Collapse/Expand/Sort with 0 groups should no-op without pushing an Undo entry
+  const zeroSort = await dispatch(state, { type: 'GROUP_OP', op: 'sort' });
+  assert.equal(zeroSort.ok, true);
+  assert.equal(zeroSort.affected, 0);
+  const afterZeroSort = await dispatch(state, { type: 'GET_POPUP_STATE' });
+  assert.equal(afterZeroSort.lastUndo, null);
 
   // 2. Preview Tidy (dry run) leaves groups untouched
   const previewTidy = await dispatch(state, { type: 'RUN_TIDY', dryRun: true });
@@ -233,6 +242,8 @@ test('full A-to-Z background service worker lifecycle: tidy, dedupe, undo, stale
     ['Dev & Code:cyan', 'Video & Streaming:red'],
   );
   assert.equal(state.tabs.find((t) => t.id === 1).groupId, -1); // pinned untouched
+  const afterTidyState = await dispatch(state, { type: 'GET_POPUP_STATE' });
+  assert.equal(afterTidyState.activeGroups.length, 2);
 
   // 4. Collapse, Expand, Sort, Update single group
   await dispatch(state, { type: 'GROUP_OP', op: 'collapse' });

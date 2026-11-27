@@ -543,6 +543,7 @@ async function runGroupOperation(op, windowId = null) {
   }
 
   if (op === 'collapse' || op === 'expand') {
+    if (!groups.length) return { ok: true, affected: 0 };
     const collapsed = op === 'collapse';
     for (const g of groups) {
       await chrome.tabGroups.update(g.id, { collapsed });
@@ -551,9 +552,10 @@ async function runGroupOperation(op, windowId = null) {
   }
 
   if (op === 'sort') {
+    if (!groups.length) return { ok: true, affected: 0 };
     const snapshot = buildSnapshotPayload(tabs, groups, 'sort', `Sorted tabs inside ${groups.length} groups`);
     await pushUndoSnapshot(snapshot);
-  suppressGroupHistory(groups.map((g) => g.id));
+    suppressGroupHistory(groups.map((g) => g.id));
     for (const g of groups) {
       const memberTabs = tabs.filter((t) => t.groupId === g.id && !t.pinned);
       if (memberTabs.length < 2) continue;
@@ -651,11 +653,38 @@ async function syncAutoTidyAlarm() {
   }
 }
 
+function buildActiveGroups(tabs, groups, classifications) {
+  return groups
+    .map((g) => {
+      const sourceCounts = { ai: 0, custom: 0, local: 0 };
+      const memberTabs = tabs
+        .filter((t) => t.groupId === g.id && !t.pinned)
+        .sort((a, b) => (a.index || 0) - (b.index || 0))
+        .map((t) => {
+          const cls = classifications.get(t.id);
+          const source = cls?.source === 'ai' ? 'ai' : cls?.source === 'custom' ? 'custom' : 'local';
+          sourceCounts[source] = (sourceCounts[source] || 0) + 1;
+          return { ...t, _clsSource: source };
+        });
+
+      return {
+        id: g.id,
+        title: g.title || 'Untitled Group',
+        color: g.color || 'grey',
+        existingGroup: g,
+        sourceCounts,
+        tabs: memberTabs,
+      };
+    })
+    .filter((g) => g.tabs.length > 0);
+}
+
 async function getPopupState(windowId = null) {
   const settings = await getSettings();
   const { tabs, groups } = await getScopedTabsAndGroups(settings, windowId);
   const { classifications } = await classifyTabsHybrid(tabs, settings, false);
   const tidyPlan = planTidy(tabs, groups, classifications, settings);
+  const activeGroups = buildActiveGroups(tabs, groups, classifications);
   const dedupePlan = planDuplicates(tabs, settings);
   const staleTabs = await getStaleTabs(settings, windowId);
   const undoStack = await getUndoStack();
@@ -673,6 +702,7 @@ async function getPopupState(windowId = null) {
       duplicateCount: dedupePlan.totalClosable,
       staleCount: staleTabs.length,
     },
+    activeGroups,
     tidyPreview: tidyPlan,
     dedupePreview: dedupePlan,
     staleTabs,

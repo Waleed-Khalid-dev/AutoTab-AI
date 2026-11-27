@@ -72,6 +72,11 @@ async function sendMsg(message) {
     chrome.runtime.sendMessage(payload, (res) => {
       if (chrome.runtime.lastError) {
         resolve({ ok: false, error: chrome.runtime.lastError.message });
+      } else if (res?.error === 'Unsupported message type') {
+        resolve({
+          ok: false,
+          error: 'Extension updated on disk — click Reload on AutoTab AI in brave://extensions once.',
+        });
       } else {
         resolve(res || { ok: false, error: 'No response' });
       }
@@ -150,11 +155,10 @@ function renderEmpty(container, message) {
   container.appendChild(empty);
 }
 
-function renderGroups(plan, isPreview) {
-  const allGroups = [];
-  for (const wp of plan?.windowPlans || []) {
-    allGroups.push(...wp.groups);
-  }
+function renderGroups(groupsOrPlan, isPreview, state = currentState) {
+  const allGroups = Array.isArray(groupsOrPlan)
+    ? groupsOrPlan
+    : (groupsOrPlan?.windowPlans || []).flatMap((wp) => wp.groups || []);
   el.groupsCountBadge.textContent = String(allGroups.length);
   el.previewApplyRow.classList.toggle('hidden', !isPreview || allGroups.length === 0);
   el.groupsList.replaceChildren();
@@ -167,12 +171,16 @@ function renderGroups(plan, isPreview) {
     .filter((g) => !filterText || g.visibleTabs.length > 0 || g.title.toLowerCase().includes(filterText));
 
   if (!filteredGroups.length) {
-    renderEmpty(
-      el.groupsList,
-      filterText
-        ? 'No groups or tabs match your filter.'
-        : 'No multi-tab topic groups yet (or enable "Group single tabs" in Settings).',
-    );
+    const plannedCount = state?.tidyPreview?.totalGroupsCount || 0;
+    const plannedTabs = state?.tidyPreview?.totalGroupedTabs || 0;
+    const emptyMsg = filterText
+      ? 'No groups or tabs match your filter.'
+      : isPreview
+        ? 'No multi-tab topic groups to preview yet (or enable "Group single tabs" in Settings).'
+        : plannedCount > 0
+          ? `No active groups open. Click Tidy Tabs above to group ${plannedTabs} tabs into ${plannedCount} groups.`
+          : 'No active tab groups open.';
+    renderEmpty(el.groupsList, emptyMsg);
     return;
   }
 
@@ -244,36 +252,36 @@ function renderGroups(plan, isPreview) {
         await loadState();
       });
       right.appendChild(foldBtn);
-    }
 
-    const closeGrpBtn = document.createElement('button');
-    closeGrpBtn.type = 'button';
-    closeGrpBtn.className = 'group-action-btn close';
-    closeGrpBtn.title = `Close all ${tabsToShow.length} tabs in "${grp.title}"`;
-    closeGrpBtn.innerHTML =
-      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-    closeGrpBtn.addEventListener('click', async (ev) => {
-      ev.stopPropagation();
-      closeGrpBtn.disabled = true;
-      const res = await sendMsg({
-        type: 'CLOSE_GROUP_TABS',
-        title: grp.title,
-        groupId: grp.existingGroup?.id ?? null,
-        tabIds: tabsToShow.map((t) => t.id),
+      const closeGrpBtn = document.createElement('button');
+      closeGrpBtn.type = 'button';
+      closeGrpBtn.className = 'group-action-btn close';
+      closeGrpBtn.title = `Close all ${tabsToShow.length} tabs in "${grp.title}"`;
+      closeGrpBtn.innerHTML =
+        '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+      closeGrpBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        closeGrpBtn.disabled = true;
+        const res = await sendMsg({
+          type: 'CLOSE_GROUP_TABS',
+          title: grp.title,
+          groupId: grp.existingGroup.id,
+          tabIds: tabsToShow.map((t) => t.id),
+        });
+        closeGrpBtn.disabled = false;
+        if (!res.ok) {
+          showStatus(res.error || `Could not close "${grp.title}"`, { isError: true });
+          return;
+        }
+        if (res.closedCount > 0) {
+          showStatus(`Closed ${res.closedCount} tabs in "${grp.title}"`, { canUndo: true });
+          await loadState();
+        } else {
+          showStatus(`No closable unpinned tabs found in "${grp.title}"`, { isError: true });
+        }
       });
-      closeGrpBtn.disabled = false;
-      if (!res.ok) {
-        showStatus(res.error || `Could not close "${grp.title}"`, { isError: true });
-        return;
-      }
-      if (res.closedCount > 0) {
-        showStatus(`Closed ${res.closedCount} tabs in "${grp.title}"`, { canUndo: true });
-        await loadState();
-      } else {
-        showStatus(`No closable unpinned tabs found in "${grp.title}"`, { isError: true });
-      }
-    });
-    right.appendChild(closeGrpBtn);
+      right.appendChild(closeGrpBtn);
+    }
 
     row.append(left, right);
 
@@ -617,7 +625,7 @@ function renderHistory(history = []) {
 
 function renderState(state) {
   currentState = state;
-  const { stats, settings, tidyPreview, dedupePreview, staleTabs, lastUndo, sessions, aiTelemetry, groupHistory } = state;
+  const { stats, settings, activeGroups, tidyPreview, dedupePreview, staleTabs, lastUndo, sessions, aiTelemetry, groupHistory } = state;
   const isPreview = settings.actionMode === 'preview';
   const aiMode = settings.ai?.mode || (settings.ai?.enabled ? 'hybrid' : 'off');
 
@@ -645,7 +653,7 @@ function renderState(state) {
     el.undoBar.classList.add('hidden');
   }
 
-  renderGroups(tidyPreview, isPreview);
+  renderGroups(isPreview ? tidyPreview : activeGroups || [], isPreview, state);
   renderDuplicates(dedupePreview);
   renderStale(staleTabs, settings.staleThresholdHours);
   renderHistory(groupHistory || []);
@@ -802,28 +810,46 @@ el.saveSessionForm.addEventListener('submit', async (e) => {
 
 el.ungroupBtn.addEventListener('click', async () => {
   const res = await sendMsg({ type: 'GROUP_OP', op: 'ungroup' });
-  if (res.ok) {
-    showStatus(`Ungrouped ${res.affected} tab${res.affected === 1 ? '' : 's'}`, { canUndo: res.affected > 0 });
-    await loadState();
+  if (!res.ok) {
+    showStatus(res.error || 'Ungroup failed', { isError: true });
+    return;
   }
+  showStatus(res.affected > 0 ? `Ungrouped ${res.affected} tab${res.affected === 1 ? '' : 's'}` : 'No grouped tabs to ungroup', {
+    canUndo: res.affected > 0,
+  });
+  await loadState();
 });
 
 el.collapseBtn.addEventListener('click', async () => {
   const res = await sendMsg({ type: 'GROUP_OP', op: 'collapse' });
-  if (res.ok) showStatus(`Collapsed ${res.affected} groups`);
+  if (!res.ok) {
+    showStatus(res.error || 'Collapse failed', { isError: true });
+    return;
+  }
+  showStatus(res.affected > 0 ? `Collapsed ${res.affected} groups` : 'No active groups to collapse');
+  await loadState();
 });
 
 el.expandBtn.addEventListener('click', async () => {
   const res = await sendMsg({ type: 'GROUP_OP', op: 'expand' });
-  if (res.ok) showStatus(`Expanded ${res.affected} groups`);
+  if (!res.ok) {
+    showStatus(res.error || 'Expand failed', { isError: true });
+    return;
+  }
+  showStatus(res.affected > 0 ? `Expanded ${res.affected} groups` : 'No active groups to expand');
+  await loadState();
 });
 
 el.sortBtn.addEventListener('click', async () => {
   const res = await sendMsg({ type: 'GROUP_OP', op: 'sort' });
-  if (res.ok) {
-    showStatus(`Sorted tabs inside ${res.affected} groups`, { canUndo: res.affected > 0 });
-    await loadState();
+  if (!res.ok) {
+    showStatus(res.error || 'Sort failed', { isError: true });
+    return;
   }
+  showStatus(res.affected > 0 ? `Sorted tabs inside ${res.affected} groups` : 'No active groups to sort', {
+    canUndo: res.affected > 0,
+  });
+  await loadState();
 });
 
 loadState();

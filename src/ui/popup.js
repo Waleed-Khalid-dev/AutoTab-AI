@@ -1,4 +1,5 @@
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HEX } from '../categories.js';
+import { findTabsByInstruction } from '../ai_classifier.js';
 import { getTabsOlderThan, planMemorySleep } from '../memory_manager.js';
 
 const el = {
@@ -90,24 +91,114 @@ async function resolveCurrentWindowId() {
   return activeWindowId;
 }
 
+async function runPopupFallback(message, settings = {}, windowId = null) {
+  const scopeQuery = settings?.scope === 'allWindows' || windowId == null ? {} : { windowId };
+
+  if (message.type === 'FIND_TABS_BY_INSTRUCTION') {
+    const [tabs, groups] = await Promise.all([
+      chrome.tabs.query(scopeQuery),
+      chrome.tabGroups.query(scopeQuery),
+    ]);
+    const res = await findTabsByInstruction(tabs, groups, message.instruction, settings);
+    const tabMap = new Map(tabs.map((t) => [t.id, t]));
+    const enrichedMatches = (res.matches || [])
+      .map((m) => {
+        const t = tabMap.get(m.id);
+        if (!t) return null;
+        return {
+          id: t.id,
+          title: t.title || t.url || 'Untitled',
+          url: t.url || t.pendingUrl || '',
+          favIconUrl: t.favIconUrl || '',
+          lastAccessed: t.lastAccessed || 0,
+          discarded: Boolean(t.discarded),
+          reason: m.reason,
+        };
+      })
+      .filter(Boolean);
+    return { ...res, matches: enrichedMatches };
+  }
+
+  if (message.type === 'SLEEP_TABS') {
+    const tabs = await chrome.tabs.query(scopeQuery);
+    const plan = planMemorySleep(tabs, Date.now(), settings, {}, {
+      idleMinutes: message.idleMinutes,
+      forceAllInactive: message.mode === 'allInactive',
+      groupId: message.groupId ?? null,
+      tabIds: message.tabIds ?? null,
+    });
+    let discardedCount = 0;
+    for (const id of plan.sleepTabIds) {
+      try {
+        await chrome.tabs.discard(id);
+        discardedCount += 1;
+      } catch {}
+    }
+    return { ok: true, discardedCount, attemptedCount: plan.sleepTabIds.length };
+  }
+
+  if (message.type === 'CLOSE_MATCHED_TABS') {
+    const ids = Array.isArray(message.tabIds) ? message.tabIds.filter((id) => id != null) : [];
+    const tabs = await chrome.tabs.query(scopeQuery);
+    const idSet = new Set(ids);
+    const removable = tabs.filter((t) => idSet.has(t.id) && !t.pinned);
+    if (removable.length) await chrome.tabs.remove(removable.map((t) => t.id));
+    return { ok: true, closedCount: removable.length };
+  }
+
+  if (message.type === 'SWEEP_STALE') {
+    const tabs = await chrome.tabs.query(scopeQuery);
+    const mins = Math.max(1, Number(message.idleMinutes || settings?.cleanIdleMinutes || 1440));
+    const stale = getTabsOlderThan(tabs, Date.now(), mins, {}, settings);
+    const targetSet = message.tabIds ? new Set(message.tabIds) : new Set(stale.map((t) => t.id));
+    const targets = stale.filter((t) => targetSet.has(t.id));
+    if (!targets.length) return { ok: true, affected: 0 };
+    if (message.action === 'sleep') {
+      let count = 0;
+      for (const t of targets) {
+        try {
+          await chrome.tabs.discard(t.id);
+          count += 1;
+        } catch {}
+      }
+      return { ok: true, affected: count };
+    }
+    if (message.action === 'close') {
+      await chrome.tabs.remove(targets.map((t) => t.id));
+      return { ok: true, affected: targets.length };
+    }
+  }
+
+  return null;
+}
+
 async function sendMsg(message) {
   const windowId = message?.windowId ?? (await resolveCurrentWindowId());
   const payload = windowId != null ? { ...message, windowId } : message;
-  return new Promise((resolve) => {
+  const raw = await new Promise((resolve) => {
     chrome.runtime.sendMessage(payload, (res) => {
       if (chrome.runtime.lastError) {
         resolve({ ok: false, error: chrome.runtime.lastError.message });
-      } else if (res?.error === 'Unsupported message type') {
-        resolve({
-          ok: false,
-          needsReload: true,
-          error: 'Background worker needs reload to run new actions.',
-        });
       } else {
         resolve(res || { ok: false, error: 'No response' });
       }
     });
   });
+
+  if (raw?.error === 'Unsupported message type') {
+    try {
+      const fb = await runPopupFallback(payload, currentState?.settings || {}, windowId);
+      if (fb) return fb;
+    } catch (err) {
+      return { ok: false, needsReload: true, error: err?.message || 'Fallback execution failed.' };
+    }
+    return {
+      ok: false,
+      needsReload: true,
+      error: 'Background worker needs reload to run this action.',
+    };
+  }
+  return raw;
 }
 
 function showStatus(text, { isError = false, canUndo = false, needsReload = false } = {}) {
@@ -1094,7 +1185,7 @@ async function runAiCleanupFind(instruction) {
   el.aiCleanFindBtn.textContent = 'Ask AI';
 
   if (!res.ok) {
-    showStatus(res.error || 'Could not inspect tabs', { isError: true });
+    showStatus(res.error || 'Could not inspect tabs', { isError: true, needsReload: Boolean(res.needsReload) });
     return;
   }
   excludedAiCleanIds.clear();
@@ -1151,7 +1242,7 @@ el.aiCleanCloseBtn?.addEventListener('click', async () => {
     showStatus(`Closed ${res.closedCount} matched tab${res.closedCount === 1 ? '' : 's'}`, { canUndo: res.closedCount > 0 });
     await loadState();
   } else {
-    showStatus(res.error || 'Close failed', { isError: true });
+    showStatus(res.error || 'Close failed', { isError: true, needsReload: Boolean(res.needsReload) });
   }
 });
 

@@ -90,8 +90,18 @@ async function getScopedTabsAndGroups(settings, windowIdOverride = null) {
   const useAllWindows = settings.scope === 'allWindows';
   let targetWindowId = windowIdOverride;
   if (!useAllWindows && targetWindowId == null) {
-    const win = await chrome.windows.getLastFocused({ populate: false });
-    targetWindowId = win?.id;
+    try {
+      const win = await chrome.windows.getLastFocused({ populate: false, windowTypes: ['normal'] });
+      targetWindowId = win?.id;
+    } catch {
+      // Fallback for environments where windowTypes filter isn't supported
+      const win = await chrome.windows.getLastFocused({ populate: false });
+      targetWindowId = win?.id;
+    }
+    if (targetWindowId == null && chrome.windows.getAll) {
+      const wins = await chrome.windows.getAll({ windowTypes: ['normal'] });
+      targetWindowId = wins?.[0]?.id;
+    }
   }
 
   const tabQuery = useAllWindows || targetWindowId == null ? {} : { windowId: targetWindowId };
@@ -505,9 +515,9 @@ async function restoreSnapshot(snapshot, { openInNewWindow = false } = {}) {
   return { ok: true, restoredTabsCount };
 }
 
-async function runGroupOperation(op) {
+async function runGroupOperation(op, windowId = null) {
   const settings = await getSettings();
-  const { tabs, groups } = await getScopedTabsAndGroups(settings);
+  const { tabs, groups } = await getScopedTabsAndGroups(settings, windowId);
 
   if (op === 'ungroup') {
     const groupedTabIds = tabs.filter((t) => !t.pinned && t.groupId !== -1).map((t) => t.id);
@@ -559,8 +569,8 @@ async function runGroupOperation(op) {
   return { ok: false, error: 'Unknown group operation' };
 }
 
-async function getStaleTabs(settings) {
-  const { tabs } = await getScopedTabsAndGroups(settings);
+async function getStaleTabs(settings, windowId = null) {
+  const { tabs } = await getScopedTabsAndGroups(settings, windowId);
   const thresholdMs = Math.max(1, Number(settings.staleThresholdHours || 72)) * 3600 * 1000;
   const now = Date.now();
   return tabs.filter((t) => {
@@ -570,10 +580,10 @@ async function getStaleTabs(settings) {
   });
 }
 
-async function sweepStaleTabs(action = 'archive', tabIds = null) {
+async function sweepStaleTabs(action = 'archive', tabIds = null, windowId = null) {
   const settings = await getSettings();
-  const { tabs, groups } = await getScopedTabsAndGroups(settings);
-  const stale = await getStaleTabs(settings);
+  const { tabs, groups } = await getScopedTabsAndGroups(settings, windowId);
+  const stale = await getStaleTabs(settings, windowId);
   const targetSet = tabIds ? new Set(tabIds) : new Set(stale.map((t) => t.id));
   const targets = stale.filter((t) => targetSet.has(t.id));
   if (!targets.length) return { ok: true, affected: 0 };
@@ -641,13 +651,13 @@ async function syncAutoTidyAlarm() {
   }
 }
 
-async function getPopupState() {
+async function getPopupState(windowId = null) {
   const settings = await getSettings();
-  const { tabs, groups } = await getScopedTabsAndGroups(settings);
+  const { tabs, groups } = await getScopedTabsAndGroups(settings, windowId);
   const { classifications } = await classifyTabsHybrid(tabs, settings, false);
   const tidyPlan = planTidy(tabs, groups, classifications, settings);
   const dedupePlan = planDuplicates(tabs, settings);
-  const staleTabs = await getStaleTabs(settings);
+  const staleTabs = await getStaleTabs(settings, windowId);
   const undoStack = await getUndoStack();
   const sessions = await getSavedSessions();
   const aiTelemetry = await getAiTelemetry();
@@ -796,11 +806,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
     switch (message?.type) {
       case 'GET_POPUP_STATE':
-        return getPopupState();
+        return getPopupState(message.windowId ?? null);
       case 'RUN_TIDY':
-        return runTidy({ dryRun: Boolean(message.dryRun), useAi: message.useAi !== false });
+        return runTidy({ dryRun: Boolean(message.dryRun), useAi: message.useAi !== false, windowId: message.windowId ?? null });
       case 'RUN_DEDUPE':
-        return runDeduplicate({ dryRun: Boolean(message.dryRun), excludeTabIds: message.excludeTabIds });
+        return runDeduplicate({ dryRun: Boolean(message.dryRun), excludeTabIds: message.excludeTabIds, windowId: message.windowId ?? null });
       case 'UNDO_LAST': {
         const snap = await popUndoSnapshot();
         if (!snap) return { ok: false, error: 'Nothing to undo.' };
@@ -808,12 +818,12 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return { ...res, undoneSummary: snap.summary };
       }
       case 'GROUP_OP':
-        return runGroupOperation(message.op);
+        return runGroupOperation(message.op, message.windowId ?? null);
       case 'SWEEP_STALE':
-        return sweepStaleTabs(message.action || 'archive', message.tabIds || null);
+        return sweepStaleTabs(message.action || 'archive', message.tabIds || null, message.windowId ?? null);
       case 'SAVE_SESSION': {
         const settings = await getSettings();
-        const { tabs, groups } = await getScopedTabsAndGroups(settings);
+        const { tabs, groups } = await getScopedTabsAndGroups(settings, message.windowId ?? null);
         const snap = buildSnapshotPayload(tabs, groups, 'session', message.name?.trim() || `Session ${new Date().toLocaleTimeString()}`);
         const sessions = await saveSessionSnapshot(snap);
         return { ok: true, session: snap, sessions };
@@ -878,15 +888,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
       case 'CLOSE_GROUP_TABS': {
         const ids = Array.isArray(message.tabIds) ? message.tabIds.filter((id) => id != null) : [];
-        if (!ids.length) return { ok: true, closedCount: 0 };
-        const settings = await getSettings();
-        const { tabs, groups } = await getScopedTabsAndGroups(settings);
+        const [tabs, groups] = await Promise.all([
+          chrome.tabs.query({}),
+          chrome.tabGroups.query({}),
+        ]);
         const targetSet = new Set(ids);
-        const removable = tabs.filter((t) => targetSet.has(t.id) && !t.pinned);
+        let removable = tabs.filter((t) => targetSet.has(t.id) && !t.pinned);
+        if (!removable.length && message.groupId != null) {
+          removable = tabs.filter((t) => t.groupId === message.groupId && !t.pinned);
+        }
         if (!removable.length) return { ok: true, closedCount: 0 };
+
         const affectedGroupIds = [...new Set(removable.map((t) => t.groupId).filter((id) => id != null && id !== -1))];
         suppressGroupHistory(affectedGroupIds);
-        const targetGrp = groups.find((g) => g.id === affectedGroupIds[0]);
+        const targetGrp = groups.find((g) => g.id === (message.groupId ?? affectedGroupIds[0]));
         await recordGroupHistoryEntry({
           title: message.title || targetGrp?.title || 'Untitled Group',
           color: targetGrp?.color || 'grey',
@@ -900,11 +915,25 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           `Closed ${removable.length} tabs in "${message.title || 'group'}"`,
         );
         await pushUndoSnapshot(snapshot);
-  suppressGroupHistory(groups.map((g) => g.id));
-        await chrome.tabs.remove(removable.map((t) => t.id));
+        suppressGroupHistory(groups.map((g) => g.id));
+
+        let closedCount = 0;
+        try {
+          await chrome.tabs.remove(removable.map((t) => t.id));
+          closedCount = removable.length;
+        } catch {
+          for (const t of removable) {
+            try {
+              await chrome.tabs.remove(t.id);
+              closedCount += 1;
+            } catch {
+              // Skip tab already closed concurrently
+            }
+          }
+        }
         await syncLiveGroupCacheNow();
         await refreshBadge();
-        return { ok: true, closedCount: removable.length, snapshot };
+        return { ok: true, closedCount, snapshot };
       }
       case 'RESTORE_HISTORY_GROUP':
         return restoreHistoryGroup(message.entryId);

@@ -50,10 +50,26 @@ const el = {
 let currentState = null;
 let excludedDupeIds = new Set();
 let filterText = '';
+let activeWindowId = null;
 
-function sendMsg(message) {
+async function resolveCurrentWindowId() {
+  if (activeWindowId != null) return activeWindowId;
+  try {
+    if (chrome.windows?.getCurrent) {
+      const win = await chrome.windows.getCurrent({ populate: false });
+      if (win?.id != null) activeWindowId = win.id;
+    }
+  } catch {
+    // Fallback to service-worker detection
+  }
+  return activeWindowId;
+}
+
+async function sendMsg(message) {
+  const windowId = message?.windowId ?? (await resolveCurrentWindowId());
+  const payload = windowId != null ? { ...message, windowId } : message;
   return new Promise((resolve) => {
-    chrome.runtime.sendMessage(message, (res) => {
+    chrome.runtime.sendMessage(payload, (res) => {
       if (chrome.runtime.lastError) {
         resolve({ ok: false, error: chrome.runtime.lastError.message });
       } else {
@@ -238,14 +254,23 @@ function renderGroups(plan, isPreview) {
       '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
     closeGrpBtn.addEventListener('click', async (ev) => {
       ev.stopPropagation();
+      closeGrpBtn.disabled = true;
       const res = await sendMsg({
         type: 'CLOSE_GROUP_TABS',
         title: grp.title,
+        groupId: grp.existingGroup?.id ?? null,
         tabIds: tabsToShow.map((t) => t.id),
       });
-      if (res.ok) {
-        showStatus(`Closed ${res.closedCount} tabs in "${grp.title}"`, { canUndo: res.closedCount > 0 });
+      closeGrpBtn.disabled = false;
+      if (!res.ok) {
+        showStatus(res.error || `Could not close "${grp.title}"`, { isError: true });
+        return;
+      }
+      if (res.closedCount > 0) {
+        showStatus(`Closed ${res.closedCount} tabs in "${grp.title}"`, { canUndo: true });
         await loadState();
+      } else {
+        showStatus(`No closable unpinned tabs found in "${grp.title}"`, { isError: true });
       }
     });
     right.appendChild(closeGrpBtn);

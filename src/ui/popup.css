@@ -504,6 +504,10 @@ body {
   transition: opacity 0.1s ease, background 0.1s ease, color 0.1s ease;
 }
 
+.group-action-btn svg {
+  pointer-events: none;
+}
+
 .group-row:hover .group-action-btn {
   opacity: 1;
 }

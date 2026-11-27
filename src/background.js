@@ -398,6 +398,17 @@ async function restoreSnapshot(snapshot, { openInNewWindow = false } = {}) {
     return { ok: false, error: 'No snapshot available to restore.' };
   }
 
+  // Guard legacy 0-group sort snapshots so they never create duplicate tabs
+  if (!openInNewWindow && snapshot.actionType === 'sort' && (!snapshot.groups || !snapshot.groups.length)) {
+    return { ok: true, restoredTabsCount: 0 };
+  }
+
+  const LAYOUT_ONLY_ACTIONS = new Set(['tidy', 'ungroup', 'sort', 'archiveStale']);
+  const STRICT_CLOSED_ID_ACTIONS = new Set(['dedupe', 'closeGroup', 'closeStale']);
+  const closedIdSet = Array.isArray(snapshot.closedTabIds) ? new Set(snapshot.closedTabIds) : null;
+  const allowLayoutOnly = !openInNewWindow && LAYOUT_ONLY_ACTIONS.has(snapshot.actionType);
+  const strictClosedOnly = !openInNewWindow && STRICT_CLOSED_ID_ACTIONS.has(snapshot.actionType) && closedIdSet !== null;
+
   let targetNewWindowId = null;
   if (openInNewWindow) {
     const createdWin = await chrome.windows.create({ focused: true });
@@ -424,13 +435,54 @@ async function restoreSnapshot(snapshot, { openInNewWindow = false } = {}) {
     const existingTabs = await chrome.tabs.query({ windowId: winId });
     const existingById = new Map(existingTabs.map((t) => [t.id, t]));
     const mappedNewTabIds = new Map(); // oldTabId -> liveTabId
+    const claimedLiveIds = new Set();
 
-    // First pass: ensure every tab exists (recreate closed tabs, keep existing ones)
-    for (const st of [...snapTabs].sort((a, b) => a.index - b.index)) {
+    // First match all snapshot tabs that still exist with the exact same Chrome tab ID
+    for (const st of snapTabs) {
       if (!openInNewWindow && existingById.has(st.id)) {
         mappedNewTabIds.set(st.id, st.id);
+        claimedLiveIds.add(st.id);
         restoredTabsCount += 1;
-      } else if (st.url) {
+      }
+    }
+
+    // Match remaining unmapped non-closed tabs against currently open unclaimed tabs by URL
+    // so ID shifts across browser restarts never cause existing tabs to be duplicated.
+    const unclaimedLiveByUrl = new Map();
+    if (!openInNewWindow) {
+      for (const liveTab of existingTabs) {
+        if (claimedLiveIds.has(liveTab.id)) continue;
+        const u = liveTab.url || liveTab.pendingUrl || '';
+        if (!u) continue;
+        if (!unclaimedLiveByUrl.has(u)) unclaimedLiveByUrl.set(u, []);
+        unclaimedLiveByUrl.get(u).push(liveTab.id);
+      }
+    }
+
+    // Recreate ONLY genuinely closed tabs (for close actions) or session tabs
+    for (const st of [...snapTabs].sort((a, b) => a.index - b.index)) {
+      if (mappedNewTabIds.has(st.id)) continue;
+
+      const wasExplicitlyClosed = closedIdSet ? closedIdSet.has(st.id) : false;
+
+      if (!openInNewWindow && !wasExplicitlyClosed && st.url) {
+        const pool = unclaimedLiveByUrl.get(st.url);
+        if (pool && pool.length > 0) {
+          const matchedLiveId = pool.shift();
+          mappedNewTabIds.set(st.id, matchedLiveId);
+          claimedLiveIds.add(matchedLiveId);
+          continue;
+        }
+      }
+
+      if (allowLayoutOnly) continue;
+      if (strictClosedOnly && !wasExplicitlyClosed) continue;
+      if (!openInNewWindow && !closedIdSet && snapshot.actionType !== 'session') {
+        // Legacy snapshot without closedTabIds: do not spawn new tabs if uncertain
+        if (snapshot.actionType !== 'stale') continue;
+      }
+
+      if (st.url) {
         try {
           const created = await chrome.tabs.create({
             windowId: winId,
@@ -440,6 +492,7 @@ async function restoreSnapshot(snapshot, { openInNewWindow = false } = {}) {
             active: false,
           });
           mappedNewTabIds.set(st.id, created.id);
+          claimedLiveIds.add(created.id);
           restoredTabsCount += 1;
         } catch {
           // Skip restricted URLs that browser blocks creating
@@ -590,12 +643,16 @@ async function sweepStaleTabs(action = 'archive', tabIds = null, windowId = null
   const targets = stale.filter((t) => targetSet.has(t.id));
   if (!targets.length) return { ok: true, affected: 0 };
 
+  const isClose = action === 'close';
   const snapshot = buildSnapshotPayload(
     tabs,
     groups,
-    'stale',
-    `${action === 'close' ? 'Closed' : 'Archived'} ${targets.length} stale tab${targets.length === 1 ? '' : 's'}`,
+    isClose ? 'closeStale' : 'archiveStale',
+    `${isClose ? 'Closed' : 'Archived'} ${targets.length} stale tab${targets.length === 1 ? '' : 's'}`,
   );
+  if (isClose) {
+    snapshot.closedTabIds = targets.map((t) => t.id);
+  }
   await pushUndoSnapshot(snapshot);
   suppressGroupHistory(groups.map((g) => g.id));
 
@@ -944,6 +1001,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           'closeGroup',
           `Closed ${removable.length} tabs in "${message.title || 'group'}"`,
         );
+        snapshot.closedTabIds = removable.map((t) => t.id);
         await pushUndoSnapshot(snapshot);
         suppressGroupHistory(groups.map((g) => g.id));
 

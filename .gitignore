@@ -15,6 +15,7 @@ dist/
 build/
 *.zip
 *.crx
+*.mp4
 
 # Node & Test Outputs
 node_modules/

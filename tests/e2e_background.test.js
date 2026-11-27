@@ -347,4 +347,21 @@ test('full A-to-Z background service worker lifecycle: tidy, dedupe, undo, stale
 
   const cleared = await dispatch(state, { type: 'CLEAR_GROUP_HISTORY' });
   assert.equal(cleared.groupHistory.length, 0);
+
+  // 12. Regression: Undo Dedupe after remaining tab IDs shift (restart/sleep) ONLY restores the closed duplicate count
+  const dupBefore = state.tabs.length;
+  const dedupeAgain = await dispatch(state, { type: 'RUN_DEDUPE', dryRun: false, windowId: 1 });
+  assert.equal(dedupeAgain.ok, true);
+  if (dedupeAgain.closedCount > 0) {
+    const afterCloseCount = state.tabs.length;
+    // Remap all surviving tab IDs to simulate browser restart / tab sleep
+    for (const t of state.tabs) t.id += 5000;
+    await dispatch(state, { type: 'UNDO_LAST' });
+    assert.equal(
+      state.tabs.length,
+      afterCloseCount + dedupeAgain.closedCount,
+      'Undo dedupe must only restore closed duplicates, never duplicate surviving tabs',
+    );
+    assert.equal(state.tabs.length, dupBefore);
+  }
 });

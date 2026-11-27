@@ -1,4 +1,5 @@
 import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HEX } from '../categories.js';
+import { getTabsOlderThan, planMemorySleep } from '../memory_manager.js';
 
 const el = {
   statsLine: document.getElementById('statsLine'),
@@ -879,6 +880,28 @@ function renderState(state) {
   renderTelemetry(aiTelemetry, settings.ai);
 }
 
+async function fetchDirectCleanFallback(settings, windowId, cleanMinutes) {
+  try {
+    const query = settings?.scope === 'allWindows' || windowId == null ? {} : { windowId };
+    const tabs = await chrome.tabs.query(query);
+    const now = Date.now();
+    const staleTabs = getTabsOlderThan(tabs, now, cleanMinutes, {}, settings);
+    const mem = planMemorySleep(tabs, now, settings, {});
+    return {
+      staleTabs,
+      memoryStats: {
+        awakeCount: mem.awakeCount,
+        sleepingCount: mem.sleepingCount,
+        eligibleIdleCount: mem.sleepTabIds.length,
+        estimatedSavedMb: mem.estimatedSavedMb,
+        idleMinutes: settings?.memorySaver?.idleMinutes ?? 30,
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function loadState() {
   const windowId = await resolveCurrentWindowId();
   const res = await sendMsg({
@@ -890,12 +913,22 @@ async function loadState() {
     showStatus(res.error || 'Failed to read browser tabs', { isError: true, needsReload: Boolean(res.needsReload) });
     return;
   }
-  if (selectedCleanMinutes == null && res.cleanIdleMinutes != null) {
-    selectedCleanMinutes = res.cleanIdleMinutes;
+  if (selectedCleanMinutes == null) {
+    selectedCleanMinutes = res.cleanIdleMinutes ?? res.settings?.cleanIdleMinutes ?? 1440;
   }
-  if (!Array.isArray(res.activeGroups)) {
-    res.activeGroups = await fetchDirectActiveGroups(res.settings, windowId);
-    showStatus('Updated on disk — click Reload once to refresh background worker.', { needsReload: true });
+  const workerStale = !Array.isArray(res.activeGroups) || !res.memoryStats || res.cleanIdleMinutes == null;
+  if (workerStale) {
+    if (!Array.isArray(res.activeGroups)) {
+      res.activeGroups = await fetchDirectActiveGroups(res.settings, windowId);
+    }
+    const cleanFallback = await fetchDirectCleanFallback(res.settings, windowId, selectedCleanMinutes);
+    if (cleanFallback) {
+      res.staleTabs = cleanFallback.staleTabs;
+      res.memoryStats = cleanFallback.memoryStats;
+      res.stats.sleepingCount = cleanFallback.memoryStats.sleepingCount;
+      res.cleanIdleMinutes = selectedCleanMinutes;
+    }
+    showStatus('Updated on disk — click Reload once to sync background worker.', { needsReload: true });
   }
   renderState(res);
 }

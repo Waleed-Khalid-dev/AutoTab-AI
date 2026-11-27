@@ -389,6 +389,24 @@ test('full A-to-Z background service worker lifecycle: tidy, dedupe, undo, stale
   assert.equal(findRes.ok, true);
   assert.ok(findRes.matches.some((m) => (m.url || '').includes('Rust')), 'Expected local instruction match for Rust tab');
 
+  const afterAiClose = await dispatch(state, { type: 'GET_POPUP_STATE', windowId: 1 });
+  // Verify GET_POPUP_STATE respects different clean idleMinutes thresholds (e.g. 5m vs 10080m)
+  state.tabs.push({
+    id: 998,
+    windowId: 1,
+    index: state.tabs.length,
+    pinned: false,
+    active: false,
+    groupId: -1,
+    url: 'https://example.org/recent-idle',
+    title: 'Recently Idle 20m',
+    lastAccessed: Date.now() - 20 * 60_000,
+  });
+  const idle15Res = await dispatch(state, { type: 'GET_POPUP_STATE', windowId: 1, idleMinutes: 15 });
+  const idle1dRes = await dispatch(state, { type: 'GET_POPUP_STATE', windowId: 1, idleMinutes: 1440 });
+  assert.ok(idle15Res.staleTabs.some((t) => t.id === 998), '15m filter must include 20m-old tab');
+  assert.equal(idle1dRes.staleTabs.some((t) => t.id === 998), false, '1d filter must exclude 20m-old tab');
+
   const beforeCloseMatched = state.tabs.length;
   const closeIds = findRes.matches.map((m) => m.id);
   const closeMatched = await dispatch(state, { type: 'CLOSE_MATCHED_TABS', tabIds: closeIds, windowId: 1 });

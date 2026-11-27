@@ -1,63 +1,76 @@
 <div align="center">
-  <img src="assets/logo.png" alt="AutoTab AI Logo" width="128" style="border-radius: 24px;" />
+  <img src="assets/logo.png" alt="AutoTab AI Logo" width="136" style="border-radius: 26px;" />
 
   # AutoTab AI
 
-  ### *AI Tab Grouping, Memory Saver, Duplicate Cleaner & Group History for Brave and Chrome*
+  ### *Unlimited AI Tab Grouping, Active Memory Saver, Duplicate Cleaner & Group History*
 
-  <p align="center"><b>Sort dozens of tabs into color-coded groups, put idle tabs to sleep in RAM, ask AI which tabs to close, and restore anything with one-click Undo.</b></p>
+  <p align="center"><b>Turn 50 messy tabs into unlimited AI-named topic groups, sleep idle tabs to reclaim RAM, tell AI which tabs to close, and restore anything with one-click Undo.</b></p>
 
   <p align="center">
     <img src="https://img.shields.io/badge/Manifest-V3-0a0a0c?style=flat-square&logo=googlechrome&logoColor=white" alt="Manifest V3" />
     <img src="https://img.shields.io/badge/Browsers-Brave_%7C_Chrome_%7C_Edge-fb542b?style=flat-square&logo=brave&logoColor=white" alt="Browsers" />
-    <img src="https://img.shields.io/badge/Zero_Build-Vanilla_JS-f7df1e?style=flat-square&logo=javascript&logoColor=black" alt="Vanilla JS" />
     <img src="https://img.shields.io/badge/AI-Gemini_%7C_OpenAI_%7C_Ollama-4f70ff?style=flat-square&logo=google&logoColor=white" alt="Hybrid AI" />
+    <img src="https://img.shields.io/badge/RAM_Saver-chrome.tabs.discard-10b981?style=flat-square" alt="Native Memory Saver" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-009688.svg?style=flat-square" alt="MIT License" /></a>
   </p>
 
   <p align="center">
-    <a href="#-live-demo">🎬 Demo</a> •
-    <a href="#-what-it-does">✨ Features</a> •
-    <a href="#-screenshots">📸 Screenshots</a> •
-    <a href="#-quick-start">⚡ Install & AI Setup</a> •
+    <a href="#-live-demo">🎬 Live Demo</a> •
+    <a href="#-key-features">✨ Features</a> •
+    <a href="#-visual-showcase">📸 Showcase</a> •
+    <a href="#-quick-start">⚡ Quick Start &amp; AI Keys</a> •
     <a href="#%EF%B8%8F-shortcuts">⌨️ Shortcuts</a>
   </p>
 </div>
 
 ---
 
+<p align="center">
+  <img src="assets/social-card.png" alt="AutoTab AI Overview Banner" width="100%" />
+</p>
+
+---
+
 ## 🎬 Live Demo
 
 <div align="center">
-  <img src="assets/demo.gif" alt="AutoTab AI Live Demo" width="100%" />
-  <p><em>Closing duplicates, AI-tidying 50 tabs into 6 topic groups, and collapsing or closing groups in seconds.</em></p>
+  <img src="assets/demo.gif" alt="AutoTab AI Live Demo — Close Duplicates, AI Tidy & Group Management" width="100%" />
+  <p><em>Closing duplicates, sorting 50 tabs into AI topic groups, collapsing to sleep RAM, and managing groups in one click.</em></p>
 </div>
 
 ---
 
-## ✨ What It Does
+## ✨ Key Features
 
-| Feature | How It Helps |
+| Feature | Why People Love It |
 | :--- | :--- |
-| **Tidy Tabs (25 Categories + AI)** | Groups open tabs by domain/path rules offline or uses **AI Deep Semantic** to split YouTube, Reddit, and articles by real topic. |
-| **Active Memory Saver (`chrome.tabs.discard`)** | Sleeps idle or collapsed-group tabs to free renderer RAM while keeping them in their colored groups (spares active, pinned, audio, and whitelisted sites). |
-| **AI & Idle Tab Cleaner (`Clean & Sleep`)** | Type *"close all tabs related to emulators or games"* to review matched tabs with 1-line AI reasons before closing, or sweep tabs untouched for `15m–7d`. |
-| **Safe Duplicate Remover** | Strips duplicate URLs (strict, ignore `#hash`, or strip UTM/tracking) while keeping active, pinned, and playing tabs. |
-| **Undo & Persistent Group History** | Multi-step Undo plus automatic **Group History**—reopen closed, ungrouped, or manually deleted groups anytime. |
+| **Unlimited AI Topic Grouping** | **AI Deep Semantic** & **Hybrid** modes invent custom topic groups from real page titles (splitting YouTube, Reddit, and docs cleanly)—backed by **25+ offline categories** & custom rules. |
+| **True Memory Saver (`chrome.tabs.discard`)** | Automatically puts idle tabs (`30m` default) or collapsed groups to sleep in RAM while keeping every group color and favicon intact—sparing active, pinned, media, and whitelisted sites. |
+| **AI & Age Tab Cleaner (`Clean & Sleep`)** | Type *"close all tabs related to emulators or games"* to review matched tabs with 1-line AI reasons before closing, or bulk-close/sleep tabs idle `5m–7d`. |
+| **Safe Duplicate Remover** | Strips duplicate URLs (ignoring hashes or UTM tracking) while protecting active, pinned, and playing tabs. |
+| **One-Click Undo & Group History** | Multi-step Undo plus automatic **Group History**—reopen closed, ungrouped, or manually deleted groups anytime. |
 
 ---
 
-## 📸 Screenshots
+## 📸 Visual Showcase
 
 <div align="center">
 
-| 📂 Hero Controls & Live Groups | 🧹 Clean & Memory Hub |
+| 📂 3-Pillar Hero & Live Groups | 🧹 Clean & Sleep Hub (AI + Idle Timer) |
 | :---: | :---: |
 | <img src="assets/screenshots/popup-groups.png" width="380" alt="Popup Hero & Live Groups" /> | <img src="assets/screenshots/popup-clean.png" width="380" alt="Clean & Sleep Hub with AI Prompt Closer" /> |
+| *Tidy Tabs, Duplicates & Clean & Sleep up front, plus per-group sleep/close controls.* | *Free RAM in 1 click, filter tabs idle 5m–7d, or tell AI which tabs to close.* |
 
 | 🕘 Persistent Group History | 🌙 Memory Saver & Auto-Sleep Settings |
 | :---: | :---: |
-| <img src="assets/screenshots/popup-history.png" width="380" alt="Group History Restore" /> | <img src="assets/screenshots/options-memory.png" width="440" alt="Memory Saver Settings" /> |
+| <img src="assets/screenshots/popup-history.png" width="380" alt="Popup Group History Tab" /> | <img src="assets/screenshots/options-memory.png" width="440" alt="Memory Saver Settings" /> |
+| *Reopen closed, ungrouped, or browser-deleted groups or single tabs.* | *Configure idle sleep timeouts, collapse-to-sleep, and protected domains.* |
+
+| 🧠 Unlimited AI & Live Model Picker | 🏷️ Custom Rules & Starter Categories |
+| :---: | :---: |
+| <img src="assets/screenshots/options-ai.png" width="440" alt="AI Classification Settings" /> | <img src="assets/screenshots/options-categories.png" width="440" alt="Categories and Live Rule Tester" /> |
+| *Auto-fetches live models from Gemini, OpenAI-compatible APIs, or local Ollama.* | *Test any URL live, add regex/domain rules, and tweak starter categories.* |
 
 </div>
 
@@ -65,18 +78,18 @@
 
 ## ⚡ Quick Start
 
-1. Clone this repo or extract the `.zip` from **Releases**:
+1. Clone this repository or extract the `.zip` from **Releases**:
    ```bash
    git clone https://github.com/Waleed-Khalid-dev/AutoTab-AI.git
    ```
-2. Open **`brave://extensions`** or **`chrome://extensions`**, turn on **Developer mode**, click **Load unpacked**, and pick the `AutoTab-AI` folder.
-3. **(Optional — Make It Smarter with AI):** Open **⚙️ Settings → AI Classification**, pick **Hybrid Fallback** or **AI Deep Semantic**, and add:
-   - **Google Gemini API** — paste a free key from [Google AI Studio](https://aistudio.google.com/apikey) to auto-fetch live models (`gemini-3.1-flash-lite`, etc.).
-   - **OpenAI / Groq / OpenRouter / Ollama** — use any OpenAI-compatible endpoint or local Ollama (`localhost:11434`).
+2. Open **`brave://extensions`** or **`chrome://extensions`**, toggle **Developer mode**, click **Load unpacked**, and select `AutoTab-AI`.
+3. **Unlock Full AI Power *(Optional — Highly Recommended)*:** Open **⚙️ Settings → AI Classification**, choose **AI Deep Semantic** or **Hybrid Fallback**, and add:
+   - **Google Gemini API** — paste a free API key from [Google AI Studio](https://aistudio.google.com/apikey) (auto-fetches live models like `gemini-3.1-flash-lite`).
+   - **OpenAI / Groq / OpenRouter / Ollama** — works with any OpenAI-compatible endpoint or local **Ollama** (`http://localhost:11434`).
 
 ---
 
-## ⌨️ Shortcuts
+## ⌨️ Shortcuts & Trust
 
 | Shortcut | Action |
 | :--- | :--- |
@@ -85,4 +98,4 @@
 | `Alt + Shift + U` | Ungroup all tabs |
 | `Alt + Shift + Z` | Undo last action |
 
-Runs **Node 20+** tests (`node --test tests/*.test.js`) with zero dependencies. See [PRIVACY.md](PRIVACY.md) and [LICENSE](LICENSE).
+Run zero-dependency **Node 20+** tests anytime: `node --test tests/*.test.js` · See [PRIVACY.md](PRIVACY.md) and [LICENSE](LICENSE).

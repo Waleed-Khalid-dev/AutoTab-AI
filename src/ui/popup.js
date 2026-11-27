@@ -1,0 +1,804 @@
+import { TAB_GROUP_COLORS, TAB_GROUP_COLOR_HEX } from '../categories.js';
+
+const el = {
+  statsLine: document.getElementById('statsLine'),
+  modeInstantBtn: document.getElementById('modeInstantBtn'),
+  modePreviewBtn: document.getElementById('modePreviewBtn'),
+  openOptionsBtn: document.getElementById('openOptionsBtn'),
+  tidyBtn: document.getElementById('tidyBtn'),
+  tidyBtnLabel: document.getElementById('tidyBtnLabel'),
+  aiActiveChip: document.getElementById('aiActiveChip'),
+  tidyBtnSub: document.getElementById('tidyBtnSub'),
+  dedupeBtn: document.getElementById('dedupeBtn'),
+  dedupeBtnSub: document.getElementById('dedupeBtnSub'),
+  statusBanner: document.getElementById('statusBanner'),
+  statusText: document.getElementById('statusText'),
+  undoInlineBtn: document.getElementById('undoInlineBtn'),
+  undoBar: document.getElementById('undoBar'),
+  undoSummary: document.getElementById('undoSummary'),
+  undoBtn: document.getElementById('undoBtn'),
+  tabFilterInput: document.getElementById('tabFilterInput'),
+  groupsCountBadge: document.getElementById('groupsCountBadge'),
+  dupesCountBadge: document.getElementById('dupesCountBadge'),
+  staleCountBadge: document.getElementById('staleCountBadge'),
+  historyCountBadge: document.getElementById('historyCountBadge'),
+  previewApplyRow: document.getElementById('previewApplyRow'),
+  applyTidyBtn: document.getElementById('applyTidyBtn'),
+  groupsList: document.getElementById('groupsList'),
+  dupesApplyRow: document.getElementById('dupesApplyRow'),
+  dupesSelectedHint: document.getElementById('dupesSelectedHint'),
+  applyDedupeBtn: document.getElementById('applyDedupeBtn'),
+  dupesList: document.getElementById('dupesList'),
+  staleActionsRow: document.getElementById('staleActionsRow'),
+  archiveStaleBtn: document.getElementById('archiveStaleBtn'),
+  closeStaleBtn: document.getElementById('closeStaleBtn'),
+  staleList: document.getElementById('staleList'),
+  historyActionsRow: document.getElementById('historyActionsRow'),
+  clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+  historyList: document.getElementById('historyList'),
+  saveSessionForm: document.getElementById('saveSessionForm'),
+  sessionNameInput: document.getElementById('sessionNameInput'),
+  sessionsList: document.getElementById('sessionsList'),
+  telemetryStrip: document.getElementById('telemetryStrip'),
+  telemetryText: document.getElementById('telemetryText'),
+  ungroupBtn: document.getElementById('ungroupBtn'),
+  collapseBtn: document.getElementById('collapseBtn'),
+  expandBtn: document.getElementById('expandBtn'),
+  sortBtn: document.getElementById('sortBtn'),
+};
+
+let currentState = null;
+let excludedDupeIds = new Set();
+let filterText = '';
+
+function sendMsg(message) {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage(message, (res) => {
+      if (chrome.runtime.lastError) {
+        resolve({ ok: false, error: chrome.runtime.lastError.message });
+      } else {
+        resolve(res || { ok: false, error: 'No response' });
+      }
+    });
+  });
+}
+
+function showStatus(text, { isError = false, canUndo = false } = {}) {
+  el.statusText.textContent = text;
+  el.statusBanner.classList.toggle('error', isError);
+  el.statusBanner.classList.remove('hidden');
+  el.undoInlineBtn.classList.toggle('hidden', !canUndo);
+  if (canUndo) el.undoBar.classList.add('hidden');
+}
+
+function safeHostname(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+function matchesFilter(tab, extraText = '') {
+  if (!filterText) return true;
+  const hay = `${tab?.title || ''} ${tab?.url || ''} ${extraText}`.toLowerCase();
+  return hay.includes(filterText);
+}
+
+function createFaviconEl(tab) {
+  if (tab.favIconUrl && !tab.favIconUrl.startsWith('chrome://')) {
+    const img = document.createElement('img');
+    img.className = 'tab-favicon';
+    img.src = tab.favIconUrl;
+    img.alt = '';
+    img.addEventListener('error', () => img.classList.add('hidden'));
+    return img;
+  }
+  const dot = document.createElement('span');
+  dot.className = 'color-dot';
+  dot.style.backgroundColor = '#3f424a';
+  return dot;
+}
+
+function createChevronSvg() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'chevron');
+  svg.setAttribute('width', '12');
+  svg.setAttribute('height', '12');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  const poly = document.createElementNS(ns, 'polyline');
+  poly.setAttribute('points', '9 18 15 12 9 6');
+  svg.appendChild(poly);
+  return svg;
+}
+
+function switchPanel(name) {
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.panel === name);
+  });
+  document.querySelectorAll('.panel').forEach((p) => {
+    p.classList.toggle('active', p.id === `panel-${name}`);
+  });
+}
+
+function renderEmpty(container, message) {
+  const empty = document.createElement('div');
+  empty.className = 'empty-state';
+  empty.textContent = message;
+  container.appendChild(empty);
+}
+
+function renderGroups(plan, isPreview) {
+  const allGroups = [];
+  for (const wp of plan?.windowPlans || []) {
+    allGroups.push(...wp.groups);
+  }
+  el.groupsCountBadge.textContent = String(allGroups.length);
+  el.previewApplyRow.classList.toggle('hidden', !isPreview || allGroups.length === 0);
+  el.groupsList.replaceChildren();
+
+  const filteredGroups = allGroups
+    .map((g) => ({
+      ...g,
+      visibleTabs: g.tabs.filter((t) => matchesFilter(t, g.title)),
+    }))
+    .filter((g) => !filterText || g.visibleTabs.length > 0 || g.title.toLowerCase().includes(filterText));
+
+  if (!filteredGroups.length) {
+    renderEmpty(
+      el.groupsList,
+      filterText
+        ? 'No groups or tabs match your filter.'
+        : 'No multi-tab topic groups yet (or enable "Group single tabs" in Settings).',
+    );
+    return;
+  }
+
+  for (const grp of filteredGroups) {
+    const node = document.createElement('div');
+    node.className = filterText ? 'group-node expanded' : 'group-node';
+
+    const row = document.createElement('div');
+    row.className = 'group-row';
+    row.addEventListener('click', () => node.classList.toggle('expanded'));
+
+    const left = document.createElement('div');
+    left.className = 'group-left';
+
+    const dot = document.createElement('span');
+    dot.className = grp.existingGroup ? 'color-dot clickable' : 'color-dot';
+    dot.style.backgroundColor = TAB_GROUP_COLOR_HEX[grp.color] || '#9aa0a6';
+    if (grp.existingGroup) {
+      dot.title = 'Click to cycle group color';
+      dot.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const nextCol = TAB_GROUP_COLORS[(TAB_GROUP_COLORS.indexOf(grp.color) + 1) % TAB_GROUP_COLORS.length];
+        await sendMsg({ type: 'UPDATE_GROUP', groupId: grp.existingGroup.id, color: nextCol });
+        grp.color = nextCol;
+        dot.style.backgroundColor = TAB_GROUP_COLOR_HEX[nextCol];
+      });
+    }
+
+    const title = document.createElement('span');
+    title.className = 'group-name';
+    title.textContent = grp.title;
+
+    left.append(createChevronSvg(), dot, title);
+
+    const right = document.createElement('div');
+    right.className = 'group-right';
+
+    if (grp.sourceCounts?.ai > 0) {
+      const aiTag = document.createElement('span');
+      aiTag.className = 'source-tag ai';
+      aiTag.textContent = grp.sourceCounts.ai === grp.tabs.length ? 'AI' : `${grp.sourceCounts.ai} AI`;
+      right.appendChild(aiTag);
+    } else if (grp.sourceCounts?.custom > 0) {
+      const ruleTag = document.createElement('span');
+      ruleTag.className = 'source-tag';
+      ruleTag.textContent = 'Rule';
+      right.appendChild(ruleTag);
+    }
+
+    const tabsToShow = filterText ? grp.visibleTabs : grp.tabs;
+    const count = document.createElement('span');
+    count.className = 'count-text';
+    count.textContent = String(tabsToShow.length);
+    right.appendChild(count);
+
+    if (grp.existingGroup) {
+      const foldBtn = document.createElement('button');
+      foldBtn.type = 'button';
+      foldBtn.className = 'group-action-btn';
+      foldBtn.title = grp.existingGroup.collapsed ? 'Expand group in tab bar' : 'Collapse group in tab bar';
+      foldBtn.innerHTML = grp.existingGroup.collapsed
+        ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>'
+        : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>';
+      foldBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const nextCollapsed = !grp.existingGroup.collapsed;
+        await sendMsg({ type: 'UPDATE_GROUP', groupId: grp.existingGroup.id, collapsed: nextCollapsed });
+        grp.existingGroup.collapsed = nextCollapsed;
+        await loadState();
+      });
+      right.appendChild(foldBtn);
+    }
+
+    const closeGrpBtn = document.createElement('button');
+    closeGrpBtn.type = 'button';
+    closeGrpBtn.className = 'group-action-btn close';
+    closeGrpBtn.title = `Close all ${tabsToShow.length} tabs in "${grp.title}"`;
+    closeGrpBtn.innerHTML =
+      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    closeGrpBtn.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      const res = await sendMsg({
+        type: 'CLOSE_GROUP_TABS',
+        title: grp.title,
+        tabIds: tabsToShow.map((t) => t.id),
+      });
+      if (res.ok) {
+        showStatus(`Closed ${res.closedCount} tabs in "${grp.title}"`, { canUndo: res.closedCount > 0 });
+        await loadState();
+      }
+    });
+    right.appendChild(closeGrpBtn);
+
+    row.append(left, right);
+
+    const children = document.createElement('div');
+    children.className = 'group-children';
+    for (const tab of tabsToShow) {
+      const tRow = document.createElement('div');
+      tRow.className = 'tab-row';
+      tRow.title = `Switch to: ${tab.title || tab.url}`;
+      tRow.addEventListener('click', () => sendMsg({ type: 'FOCUS_TAB', tabId: tab.id }));
+      const t = document.createElement('span');
+      t.className = 'tab-title';
+      t.textContent = tab.title || tab.url || 'Untitled';
+      const h = document.createElement('span');
+      h.className = 'tab-host';
+      h.textContent = safeHostname(tab.url || '');
+      const src = document.createElement('span');
+      src.className = `tab-src-mini ${tab._clsSource === 'ai' ? 'ai' : ''}`;
+      src.textContent = tab._clsSource === 'ai' ? 'AI' : tab._clsSource === 'custom' ? 'Rule' : '';
+      tRow.append(createFaviconEl(tab), t, h);
+      if (src.textContent) tRow.appendChild(src);
+      children.appendChild(tRow);
+    }
+
+    node.append(row, children);
+    el.groupsList.appendChild(node);
+  }
+}
+
+function updateSelectedDupesHint(dedupePlan) {
+  const closable = (dedupePlan?.closeTabIds || []).filter((id) => !excludedDupeIds.has(id));
+  el.dupesSelectedHint.textContent = `${closable.length} selected to close`;
+  el.applyDedupeBtn.disabled = closable.length === 0;
+}
+
+function renderDuplicates(dedupePlan) {
+  const groups = (dedupePlan?.duplicateGroups || []).filter(
+    (dg) => !filterText || matchesFilter(dg.keeper, dg.canonicalUrl),
+  );
+  el.dupesCountBadge.textContent = String(dedupePlan?.totalClosable || 0);
+  el.dupesApplyRow.classList.toggle('hidden', groups.length === 0);
+  el.dupesList.replaceChildren();
+
+  if (!groups.length) {
+    renderEmpty(el.dupesList, filterText ? 'No matching duplicate tabs.' : 'No duplicate tabs open.');
+    return;
+  }
+
+  updateSelectedDupesHint(dedupePlan);
+
+  for (const dg of groups) {
+    const node = document.createElement('div');
+    node.className = 'group-node expanded';
+
+    const row = document.createElement('div');
+    row.className = 'group-row';
+    const left = document.createElement('div');
+    left.className = 'group-left';
+    const title = document.createElement('span');
+    title.className = 'group-name';
+    title.textContent = dg.keeper.title || dg.canonicalUrl;
+    left.append(createFaviconEl(dg.keeper), title);
+
+    const right = document.createElement('div');
+    right.className = 'group-right';
+    const count = document.createElement('span');
+    count.className = 'count-text';
+    count.textContent = `${dg.duplicates.length} dup`;
+    right.appendChild(count);
+    row.append(left, right);
+
+    const children = document.createElement('div');
+    children.className = 'group-children';
+
+    const keeperRow = document.createElement('div');
+    keeperRow.className = 'dupe-item';
+    const kTag = document.createElement('span');
+    kTag.className = 'dupe-keep';
+    kTag.textContent = 'KEEP';
+    const kText = document.createElement('span');
+    kText.className = 'tab-title';
+    kText.textContent = `${safeHostname(dg.keeper.url)} — ${dg.keeper.title || dg.canonicalUrl}`;
+    keeperRow.append(kTag, kText);
+    children.appendChild(keeperRow);
+
+    for (const dup of dg.duplicates) {
+      const label = document.createElement('label');
+      label.className = 'dupe-item';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = !excludedDupeIds.has(dup.id);
+      cb.addEventListener('change', () => {
+        if (cb.checked) excludedDupeIds.delete(dup.id);
+        else excludedDupeIds.add(dup.id);
+        updateSelectedDupesHint(dedupePlan);
+      });
+      const txt = document.createElement('span');
+      txt.className = 'tab-title';
+      txt.textContent = `Tab #${dup.index + 1} · ${dup.title || dup.url}`;
+      label.append(cb, txt);
+      children.appendChild(label);
+    }
+
+    node.append(row, children);
+    el.dupesList.appendChild(node);
+  }
+}
+
+function formatAge(ms) {
+  const hours = Math.floor((Date.now() - ms) / 3600000);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+function renderStale(staleTabs = [], thresholdHours = 72) {
+  const filtered = staleTabs.filter((t) => matchesFilter(t));
+  el.staleCountBadge.textContent = String(staleTabs.length);
+  el.staleActionsRow.classList.toggle('hidden', staleTabs.length === 0);
+  el.staleList.replaceChildren();
+
+  if (!filtered.length) {
+    renderEmpty(el.staleList, filterText ? 'No matching stale tabs.' : `No tabs idle longer than ${thresholdHours}h.`);
+    return;
+  }
+
+  for (const tab of filtered) {
+    const row = document.createElement('div');
+    row.className = 'session-row';
+    row.style.cursor = 'pointer';
+    row.addEventListener('click', () => sendMsg({ type: 'FOCUS_TAB', tabId: tab.id }));
+    const left = document.createElement('div');
+    left.className = 'group-left';
+    const title = document.createElement('span');
+    title.className = 'group-name';
+    title.textContent = tab.title || tab.url;
+    left.append(createFaviconEl(tab), title);
+    const age = document.createElement('span');
+    age.className = 'count-text';
+    age.textContent = formatAge(tab.lastAccessed);
+    row.append(left, age);
+    el.staleList.appendChild(row);
+  }
+}
+
+function renderSessions(sessions = []) {
+  const filtered = sessions.filter((s) => !filterText || (s.summary || '').toLowerCase().includes(filterText));
+  el.sessionsList.replaceChildren();
+  if (!filtered.length) {
+    renderEmpty(el.sessionsList, 'Save your open tabs & groups as a snapshot.');
+    return;
+  }
+
+  for (const s of filtered) {
+    const row = document.createElement('div');
+    row.className = 'session-row';
+
+    const info = document.createElement('div');
+    info.style.minWidth = '0';
+    const title = document.createElement('div');
+    title.className = 'group-name';
+    title.textContent = s.summary || 'Saved Session';
+    const meta = document.createElement('div');
+    meta.className = 'muted-hint';
+    meta.textContent = `${s.tabs.length} tabs · ${s.groups.length} groups`;
+    info.append(title, meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'session-actions';
+
+    const restoreBtn = document.createElement('button');
+    restoreBtn.type = 'button';
+    restoreBtn.className = 'btn-apply';
+    restoreBtn.textContent = 'Open';
+    restoreBtn.addEventListener('click', async () => {
+      const res = await sendMsg({ type: 'RESTORE_SESSION', sessionId: s.id, openInNewWindow: true });
+      if (res.ok) showStatus(`Opened "${s.summary}" (${res.restoredTabsCount} tabs)`);
+      else showStatus(res.error || 'Restore failed', { isError: true });
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn-ghost-sm';
+    delBtn.textContent = 'Delete';
+    delBtn.addEventListener('click', async () => {
+      const res = await sendMsg({ type: 'DELETE_SESSION', sessionId: s.id });
+      if (res.ok) renderSessions(res.sessions);
+    });
+
+    actions.append(restoreBtn, delBtn);
+    row.append(info, actions);
+    el.sessionsList.appendChild(row);
+  }
+}
+
+function renderTelemetry(aiTelemetry, aiCfg) {
+  const mode = aiCfg?.mode || (aiCfg?.enabled ? 'hybrid' : 'off');
+  if (mode === 'off') {
+    el.telemetryStrip.classList.add('hidden');
+    return;
+  }
+  el.telemetryStrip.classList.remove('hidden');
+  if (aiTelemetry) {
+    const sec = aiTelemetry.latencyMs ? ` · ${(aiTelemetry.latencyMs / 1000).toFixed(1)}s` : '';
+    const errNote = aiTelemetry.error ? ` · Err: ${aiTelemetry.error}` : '';
+    el.telemetryText.textContent = `${aiTelemetry.model} · ${aiTelemetry.aiAssignedCount}/${aiTelemetry.aiSentCount} AI tabs (${aiTelemetry.mode})${sec}${errNote}`;
+  } else {
+    el.telemetryText.textContent = `${aiCfg.model || aiCfg.provider} · ${mode === 'deep' ? 'Deep semantic ready' : 'Hybrid fallback ready'}`;
+  }
+}
+
+function formatRelativeTime(ts) {
+  const diffMin = Math.max(0, Math.floor((Date.now() - Number(ts || 0)) / 60000));
+  if (diffMin < 1) return 'now';
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  return `${Math.floor(diffHr / 24)}d`;
+}
+
+function getHistoryActionMeta(action) {
+  switch (action) {
+    case 'closed_in_browser':
+      return { label: 'Deleted', cls: 'closed' };
+    case 'closed':
+      return { label: 'Closed', cls: 'closed' };
+    case 'ungrouped':
+      return { label: 'Ungrouped', cls: '' };
+    default:
+      return { label: 'Created', cls: '' };
+  }
+}
+
+function renderHistory(history = []) {
+  const filtered = history.filter((entry) => {
+    if (!filterText) return true;
+    if ((entry.title || '').toLowerCase().includes(filterText)) return true;
+    return (entry.tabs || []).some((t) => matchesFilter(t));
+  });
+
+  el.historyCountBadge.textContent = String(history.length);
+  el.historyActionsRow.classList.toggle('hidden', history.length === 0);
+  el.historyList.replaceChildren();
+
+  if (!filtered.length) {
+    renderEmpty(
+      el.historyList,
+      filterText
+        ? 'No matching historical groups.'
+        : 'Groups you create, close, ungroup, or delete appear here automatically.',
+    );
+    return;
+  }
+
+  for (const entry of filtered) {
+    const node = document.createElement('div');
+    node.className = 'group-node';
+
+    const row = document.createElement('div');
+    row.className = 'group-row';
+    row.addEventListener('click', () => node.classList.toggle('expanded'));
+
+    const left = document.createElement('div');
+    left.className = 'group-left';
+
+    const dot = document.createElement('span');
+    dot.className = 'color-dot';
+    dot.style.backgroundColor = TAB_GROUP_COLOR_HEX[entry.color] || '#9aa0a6';
+
+    const title = document.createElement('span');
+    title.className = 'group-name';
+    title.textContent = entry.title;
+
+    left.append(createChevronSvg(), dot, title);
+
+    const right = document.createElement('div');
+    right.className = 'group-right';
+
+    const metaInfo = getHistoryActionMeta(entry.action);
+    const badge = document.createElement('span');
+    badge.className = `history-badge ${metaInfo.cls}`;
+    badge.textContent = metaInfo.label;
+
+    const meta = document.createElement('span');
+    meta.className = 'history-meta';
+    meta.textContent = `${entry.tabs.length} · ${formatRelativeTime(entry.timestamp)}`;
+
+    const restoreBtn = document.createElement('button');
+    restoreBtn.type = 'button';
+    restoreBtn.className = 'btn-restore-xs';
+    restoreBtn.textContent = 'Restore';
+    restoreBtn.title = `Reopen all ${entry.tabs.length} tabs in "${entry.title}"`;
+    restoreBtn.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      restoreBtn.disabled = true;
+      const res = await sendMsg({ type: 'RESTORE_HISTORY_GROUP', entryId: entry.id });
+      restoreBtn.disabled = false;
+      if (res.ok) {
+        showStatus(`Restored "${res.title}" (${res.restoredCount} tabs)`);
+        await loadState();
+      } else {
+        showStatus(res.error || 'Restore failed', { isError: true });
+      }
+    });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'group-action-btn close';
+    delBtn.title = 'Remove from history';
+    delBtn.innerHTML =
+      '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    delBtn.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      const res = await sendMsg({ type: 'DELETE_HISTORY_ENTRY', entryId: entry.id });
+      if (res.ok) renderHistory(res.groupHistory);
+    });
+
+    right.append(badge, meta, restoreBtn, delBtn);
+    row.append(left, right);
+
+    const children = document.createElement('div');
+    children.className = 'group-children';
+    for (const tab of entry.tabs) {
+      const tRow = document.createElement('div');
+      tRow.className = 'tab-row';
+      tRow.title = `Open tab: ${tab.url}`;
+      tRow.addEventListener('click', () => sendMsg({ type: 'OPEN_SINGLE_HISTORY_TAB', url: tab.url }));
+      const t = document.createElement('span');
+      t.className = 'tab-title';
+      t.textContent = tab.title || tab.url;
+      const h = document.createElement('span');
+      h.className = 'tab-host';
+      h.textContent = safeHostname(tab.url);
+      tRow.append(createFaviconEl(tab), t, h);
+      children.appendChild(tRow);
+    }
+
+    node.append(row, children);
+    el.historyList.appendChild(node);
+  }
+}
+
+function renderState(state) {
+  currentState = state;
+  const { stats, settings, tidyPreview, dedupePreview, staleTabs, lastUndo, sessions, aiTelemetry, groupHistory } = state;
+  const isPreview = settings.actionMode === 'preview';
+  const aiMode = settings.ai?.mode || (settings.ai?.enabled ? 'hybrid' : 'off');
+
+  el.statsLine.textContent = `${stats.totalTabs} tabs · ${stats.totalGroups} groups · ${stats.duplicateCount} dupes`;
+  el.modeInstantBtn.classList.toggle('active', !isPreview);
+  el.modePreviewBtn.classList.toggle('active', isPreview);
+
+  el.tidyBtnLabel.textContent = isPreview ? 'Preview Tidy' : 'Tidy Tabs';
+  el.aiActiveChip.classList.toggle('hidden', aiMode === 'off');
+  el.aiActiveChip.textContent = aiMode === 'deep' ? 'AI Deep' : 'AI';
+  el.tidyBtnSub.textContent = `${tidyPreview.totalGroupsCount} groups (${tidyPreview.totalGroupedTabs} tabs)`;
+
+  el.dedupeBtn.disabled = stats.duplicateCount === 0 && !isPreview;
+  el.dedupeBtn.classList.toggle('has-dupes', stats.duplicateCount > 0);
+  el.dedupeBtnSub.textContent =
+    stats.duplicateCount > 0
+      ? `${stats.duplicateCount} duplicate${stats.duplicateCount === 1 ? '' : 's'} found`
+      : 'None found';
+
+  const showingInlineUndo = !el.statusBanner.classList.contains('hidden') && !el.undoInlineBtn.classList.contains('hidden');
+  if (lastUndo && !showingInlineUndo) {
+    el.undoBar.classList.remove('hidden');
+    el.undoSummary.textContent = `Last: ${lastUndo.summary}`;
+  } else {
+    el.undoBar.classList.add('hidden');
+  }
+
+  renderGroups(tidyPreview, isPreview);
+  renderDuplicates(dedupePreview);
+  renderStale(staleTabs, settings.staleThresholdHours);
+  renderHistory(groupHistory || []);
+  renderSessions(sessions);
+  renderTelemetry(aiTelemetry, settings.ai);
+}
+
+async function loadState() {
+  const res = await sendMsg({ type: 'GET_POPUP_STATE' });
+  if (!res.ok) {
+    showStatus(res.error || 'Failed to read browser tabs', { isError: true });
+    return;
+  }
+  renderState(res);
+}
+
+async function setActionMode(nextMode) {
+  if (!currentState?.settings || currentState.settings.actionMode === nextMode) return;
+  const nextSettings = { ...currentState.settings, actionMode: nextMode };
+  await sendMsg({ type: 'SAVE_SETTINGS', settings: nextSettings });
+  await loadState();
+}
+
+async function handleExecuteTidy() {
+  el.tidyBtn.disabled = true;
+  el.applyTidyBtn.disabled = true;
+  const isPreview = currentState?.settings?.actionMode === 'preview';
+  const aiMode = currentState?.settings?.ai?.mode || (currentState?.settings?.ai?.enabled ? 'hybrid' : 'off');
+  el.tidyBtnSub.textContent = aiMode !== 'off' ? 'Classifying…' : 'Tidying…';
+  const res = await sendMsg({ type: 'RUN_TIDY', dryRun: isPreview, useAi: true });
+  el.tidyBtn.disabled = false;
+  el.applyTidyBtn.disabled = false;
+
+  if (!res.ok) {
+    showStatus(res.error || 'Tidy failed', { isError: true });
+    await loadState();
+    return;
+  }
+
+  if (isPreview) {
+    renderGroups(res.plan, true);
+    switchPanel('groups');
+    if (res.aiError) showStatus(`AI skipped: ${res.aiError}`, { isError: true });
+    else showStatus(`Previewed ${res.plan.totalGroupsCount} groups (${res.aiClassifiedCount || 0} via AI)`);
+    el.tidyBtnSub.textContent = `${res.plan.totalGroupsCount} groups (${res.plan.totalGroupedTabs} tabs)`;
+    return;
+  }
+
+  const aiNote = res.aiClassifiedCount ? ` · ${res.aiClassifiedCount} via AI` : '';
+  const msg = `Grouped ${res.totalGroupedTabs} tabs into ${res.totalGroupsCount} groups${aiNote}`;
+  if (res.aiTelemetry) renderTelemetry(res.aiTelemetry, currentState?.settings?.ai);
+  showStatus(res.aiError ? `${msg} · AI error: ${res.aiError}` : msg, { canUndo: true });
+  await loadState();
+}
+
+async function handleExecuteDedupe(useSelections = false) {
+  const isPreview = !useSelections && currentState?.settings?.actionMode === 'preview';
+  if (isPreview) {
+    switchPanel('dupes');
+    return;
+  }
+  const excludeTabIds = useSelections ? [...excludedDupeIds] : [];
+  const res = await sendMsg({ type: 'RUN_DEDUPE', dryRun: false, excludeTabIds });
+  if (!res.ok) {
+    showStatus(res.error || 'Duplicate cleanup failed', { isError: true });
+    return;
+  }
+  excludedDupeIds.clear();
+  showStatus(
+    res.closedCount > 0 ? `Closed ${res.closedCount} duplicate tab${res.closedCount === 1 ? '' : 's'}` : 'No duplicates closed',
+    { canUndo: res.closedCount > 0 },
+  );
+  await loadState();
+}
+
+async function handleUndo() {
+  const res = await sendMsg({ type: 'UNDO_LAST' });
+  if (!res.ok) {
+    showStatus(res.error || 'Undo failed', { isError: true });
+    return;
+  }
+  showStatus(`Restored: ${res.undoneSummary || 'previous layout'}`);
+  await loadState();
+}
+
+document.querySelectorAll('.tab-btn').forEach((btn) => {
+  btn.addEventListener('click', () => switchPanel(btn.dataset.panel));
+});
+
+el.tabFilterInput.addEventListener('input', (e) => {
+  filterText = e.target.value.trim().toLowerCase();
+  if (currentState) renderState(currentState);
+});
+
+el.modeInstantBtn.addEventListener('click', () => setActionMode('instant'));
+el.modePreviewBtn.addEventListener('click', () => setActionMode('preview'));
+
+el.openOptionsBtn.addEventListener('click', () => {
+  chrome.runtime.openOptionsPage();
+});
+
+el.tidyBtn.addEventListener('click', handleExecuteTidy);
+el.applyTidyBtn.addEventListener('click', async () => {
+  el.applyTidyBtn.disabled = true;
+  const res = await sendMsg({ type: 'RUN_TIDY', dryRun: false, useAi: true });
+  el.applyTidyBtn.disabled = false;
+  if (res.ok) {
+    showStatus(`Grouped ${res.totalGroupedTabs} tabs into ${res.totalGroupsCount} groups`, { canUndo: true });
+    await loadState();
+  } else {
+    showStatus(res.error || 'Apply failed', { isError: true });
+  }
+});
+
+el.dedupeBtn.addEventListener('click', () => handleExecuteDedupe(false));
+el.applyDedupeBtn.addEventListener('click', () => handleExecuteDedupe(true));
+el.undoBtn.addEventListener('click', handleUndo);
+el.undoInlineBtn.addEventListener('click', handleUndo);
+
+el.archiveStaleBtn.addEventListener('click', async () => {
+  const res = await sendMsg({ type: 'SWEEP_STALE', action: 'archive' });
+  if (res.ok) {
+    showStatus(`Archived ${res.affected} stale tab${res.affected === 1 ? '' : 's'}`, { canUndo: res.affected > 0 });
+    await loadState();
+  }
+});
+
+el.closeStaleBtn.addEventListener('click', async () => {
+  const res = await sendMsg({ type: 'SWEEP_STALE', action: 'close' });
+  if (res.ok) {
+    showStatus(`Closed ${res.affected} stale tab${res.affected === 1 ? '' : 's'}`, { canUndo: res.affected > 0 });
+    await loadState();
+  }
+});
+
+el.clearHistoryBtn.addEventListener('click', async () => {
+  const res = await sendMsg({ type: 'CLEAR_GROUP_HISTORY' });
+  if (res.ok) {
+    renderHistory(res.groupHistory);
+    showStatus('Cleared group history');
+  }
+});
+
+el.saveSessionForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = el.sessionNameInput.value.trim();
+  const res = await sendMsg({ type: 'SAVE_SESSION', name });
+  if (res.ok) {
+    el.sessionNameInput.value = '';
+    renderSessions(res.sessions);
+    showStatus(`Saved "${res.session.summary}"`);
+  }
+});
+
+el.ungroupBtn.addEventListener('click', async () => {
+  const res = await sendMsg({ type: 'GROUP_OP', op: 'ungroup' });
+  if (res.ok) {
+    showStatus(`Ungrouped ${res.affected} tab${res.affected === 1 ? '' : 's'}`, { canUndo: res.affected > 0 });
+    await loadState();
+  }
+});
+
+el.collapseBtn.addEventListener('click', async () => {
+  const res = await sendMsg({ type: 'GROUP_OP', op: 'collapse' });
+  if (res.ok) showStatus(`Collapsed ${res.affected} groups`);
+});
+
+el.expandBtn.addEventListener('click', async () => {
+  const res = await sendMsg({ type: 'GROUP_OP', op: 'expand' });
+  if (res.ok) showStatus(`Expanded ${res.affected} groups`);
+});
+
+el.sortBtn.addEventListener('click', async () => {
+  const res = await sendMsg({ type: 'GROUP_OP', op: 'sort' });
+  if (res.ok) {
+    showStatus(`Sorted tabs inside ${res.affected} groups`, { canUndo: res.affected > 0 });
+    await loadState();
+  }
+});
+
+loadState();

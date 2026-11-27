@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AutoTab AI Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="brand">
+          <img src="../../assets/icons/icon-48.png" alt="AutoTab AI" class="brand-logo" />
+          <div>
+            <h1>AutoTab AI</h1>
+            <p class="subtitle">Preferences & Rules</p>
+          </div>
+        </div>
+
+        <nav class="nav-list">
+          <button type="button" class="nav-item active" data-section="general">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            General & Duplicates
+          </button>
+          <button type="button" class="nav-item" data-section="categories">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+            Categories & Rules
+          </button>
+          <button type="button" class="nav-item" data-section="ai">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+            AI Classification
+          </button>
+          <button type="button" class="nav-item" data-section="automation">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            Auto-Tidy & Backup
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="save-badge">
+            <span class="save-dot"></span>
+            <span id="saveStatus">Saved</span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="content">
+        <!-- SECTION: GENERAL -->
+        <section class="section active" id="sec-general">
+          <div class="section-head">
+            <h2>General & Grouping</h2>
+            <p class="hint">Configure how TabTidy scopes windows, preserves existing groups, and orders tabs.</p>
+          </div>
+
+          <div class="list-card">
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Window scope</div>
+                <div class="setting-desc">Operate only on the focused browser window or across all open windows.</div>
+              </div>
+              <select id="scope">
+                <option value="currentWindow">Current window only</option>
+                <option value="allWindows">All open windows</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Default popup mode</div>
+                <div class="setting-desc">Instant groups tabs on one click; Preview lets you inspect first.</div>
+              </div>
+              <select id="actionMode">
+                <option value="instant">Instant apply</option>
+                <option value="preview">Preview first</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Unmatched & single tabs</div>
+                <div class="setting-desc">Decide whether leftover tabs stay ungrouped or collect in "Other".</div>
+              </div>
+              <select id="leftoverMode">
+                <option value="ungrouped">Leave ungrouped</option>
+                <option value="groupOther">Group into "Other"</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Tab order inside groups</div>
+                <div class="setting-desc">Arrange tabs after grouping.</div>
+              </div>
+              <select id="sortTabsInGroup">
+                <option value="domain">Domain then title</option>
+                <option value="title">Alphabetical by title</option>
+                <option value="none">Keep current order</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Toolbar badge</div>
+                <div class="setting-desc">Counter displayed on the extension icon.</div>
+              </div>
+              <select id="showBadge">
+                <option value="duplicates">Duplicate count</option>
+                <option value="ungrouped">Ungrouped count</option>
+                <option value="none">Hidden</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="list-card">
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Preserve custom groups</div>
+                <div class="setting-desc">Keep manually created groups untouched when tidying.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="preserveCustomGroups" />
+            </label>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Regroup all unpinned tabs from scratch</div>
+                <div class="setting-desc">Dissolve all existing groups and re-sort every tab cleanly.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="regroupAll" />
+            </label>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Group single-tab categories</div>
+                <div class="setting-desc">Create a named group even if only one tab matches a topic.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="groupSingleTabs" />
+            </label>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Skip browser system pages</div>
+                <div class="setting-desc">Ignore brave://, chrome://, extension, and New Tab pages.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="skipSystemTabs" />
+            </label>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Collapse groups after tidying</div>
+                <div class="setting-desc">Automatically fold newly created groups to save tab strip width.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="collapseAfterTidy" />
+            </label>
+          </div>
+
+          <div class="section-head sub-head">
+            <h3>Duplicate Detection</h3>
+          </div>
+          <div class="list-card">
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">URL matching mode</div>
+                <div class="setting-desc">How TabTidy decides whether two tabs point to the same page.</div>
+              </div>
+              <select id="duplicateMatchMode">
+                <option value="ignoreHash">Exact URL (ignore #hash)</option>
+                <option value="strict">Strict exact URL</option>
+                <option value="stripTracking">Normalized (strip UTM & tracking)</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Tab retention priority</div>
+                <div class="setting-desc">Which copy stays open when duplicates are closed.</div>
+              </div>
+              <select id="duplicateKeepRule">
+                <option value="activeOrRecentOrLeftmost">Active, most recent, or leftmost</option>
+                <option value="leftmost">Leftmost tab index</option>
+              </select>
+            </div>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Protect pinned tabs</div>
+                <div class="setting-desc">Never close a pinned duplicate tab.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="protectPinnedDuplicates" />
+            </label>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Protect audible tabs</div>
+                <div class="setting-desc">Never close tabs actively playing audio or video.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="protectAudibleDuplicates" />
+            </label>
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Deduplicate New Tab pages</div>
+                <div class="setting-desc">Include blank / New Tab copies when closing duplicates.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="dedupeNewTabs" />
+            </label>
+          </div>
+
+          <div class="section-head sub-head">
+            <h3>Keyboard Shortcuts</h3>
+          </div>
+          <div class="list-card">
+            <div class="shortcuts-grid">
+              <div class="shortcut-item"><span>Tidy Tabs</span> <kbd>Alt+Shift+T</kbd></div>
+              <div class="shortcut-item"><span>Close Duplicates</span> <kbd>Alt+Shift+D</kbd></div>
+              <div class="shortcut-item"><span>Ungroup All</span> <kbd>Alt+Shift+U</kbd></div>
+              <div class="shortcut-item"><span>Undo Last Action</span> <kbd>Alt+Shift+Z</kbd></div>
+            </div>
+            <div class="card-footnote">Rebind anytime at <code>brave://extensions/shortcuts</code> or <code>chrome://extensions/shortcuts</code>.</div>
+          </div>
+        </section>
+
+        <!-- SECTION: CATEGORIES & RULES -->
+        <section class="section" id="sec-categories">
+          <div class="section-head">
+            <h2>Live Rule Tester</h2>
+            <p class="hint">Check how any URL and title resolves locally before tidying.</p>
+          </div>
+          <div class="list-card pad-12">
+            <div class="tester-inputs">
+              <input type="text" id="testUrlInput" placeholder="https://github.com/openai/whisper" />
+              <input type="text" id="testTitleInput" placeholder="Page title (optional)" />
+            </div>
+            <div class="tester-output" id="testerResult">Enter a URL or title to inspect classification.</div>
+          </div>
+
+          <div class="section-head sub-head">
+            <h3>Custom Rules</h3>
+            <p class="hint">Evaluated ahead of built-in domains and AI fallback.</p>
+          </div>
+          <form class="rule-form" id="addRuleForm">
+            <select id="ruleMatchType">
+              <option value="domain">Domain</option>
+              <option value="url">URL</option>
+              <option value="title">Title</option>
+              <option value="regex">Regex</option>
+            </select>
+            <input type="text" id="rulePattern" placeholder="Pattern (e.g. linear.app)" required />
+            <select id="ruleCategoryId"></select>
+            <input type="text" id="ruleCustomGroupName" placeholder="Or custom group" />
+            <select id="ruleColor"></select>
+            <button type="submit" class="btn-solid">Add</button>
+          </form>
+          <div id="customRulesList" class="list-card"></div>
+
+          <div class="section-row sub-head">
+            <h3>Built-in Categories (25)</h3>
+            <input type="text" id="categorySearchInput" class="search-input" placeholder="Filter categories…" />
+          </div>
+          <div id="categoriesGrid" class="categories-grid"></div>
+        </section>
+
+        <!-- SECTION: AI CLASSIFICATION -->
+        <section class="section" id="sec-ai">
+          <div class="section-head">
+            <h2>AI Classification & Telemetry</h2>
+            <p class="hint">Choose whether AI only handles unknown tabs or organizes every tab by true page content.</p>
+          </div>
+
+          <div class="mode-cards" id="aiModeCards">
+            <button type="button" class="mode-card" data-ai-mode="off">
+              <div class="mode-card-title">Local Rules Only</div>
+              <div class="mode-card-desc">Zero network calls. Instant domain, URL, and title matching across 25 categories.</div>
+            </button>
+            <button type="button" class="mode-card" data-ai-mode="hybrid">
+              <div class="mode-card-title">Hybrid Fallback</div>
+              <div class="mode-card-desc">Fast local rules first; sends only unrecognized or ambiguous tabs to AI.</div>
+            </button>
+            <button type="button" class="mode-card" data-ai-mode="deep">
+              <div class="mode-card-title">AI Deep Semantic</div>
+              <div class="mode-card-desc">Uses AI on all tabs so broad sites like YouTube or Reddit split into true topic groups.</div>
+            </button>
+          </div>
+
+          <div class="list-card">
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Provider</div>
+                <div class="setting-desc">Cloud BYOK or local offline inference backend.</div>
+              </div>
+              <select id="aiProvider">
+                <option value="gemini">Google Gemini API</option>
+                <option value="openai">OpenAI / Groq / OpenRouter</option>
+                <option value="ollama">Ollama (Local)</option>
+                <option value="chrome-prompt">Chrome Prompt API (Built-in)</option>
+              </select>
+            </div>
+
+            <div class="setting-row" id="aiApiKeyField">
+              <div class="setting-info">
+                <div class="setting-title">API Key</div>
+                <div class="setting-desc">Stored locally in browser storage only.</div>
+              </div>
+              <div class="input-with-btn">
+                <input type="password" id="aiApiKey" placeholder="Paste API key" />
+                <button type="button" class="btn-outline" id="toggleApiKeyBtn">Show</button>
+              </div>
+            </div>
+
+            <div class="setting-row" id="aiBaseUrlField">
+              <div class="setting-info">
+                <div class="setting-title">Endpoint Base URL</div>
+                <div class="setting-desc">Custom server or proxy base URL.</div>
+              </div>
+              <input type="text" id="aiBaseUrl" placeholder="http://localhost:11434" />
+            </div>
+
+            <div class="setting-row" id="aiModelField">
+              <div class="setting-info">
+                <div class="setting-title">Model <span class="count-pill" id="modelCountPill">Presets</span></div>
+                <div class="setting-desc">Select from live API models or enter a custom ID.</div>
+              </div>
+              <div class="model-controls">
+                <div class="input-with-btn">
+                  <select id="aiModelSelect"></select>
+                  <button type="button" class="btn-outline" id="fetchModelsBtn" title="Fetch all models from API">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    Refresh
+                  </button>
+                </div>
+                <input type="text" id="aiModelCustom" class="hidden" placeholder="Enter custom model ID" />
+              </div>
+            </div>
+
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Redact query parameters</div>
+                <div class="setting-desc">Strip URL tokens and query strings before sending tab hints.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="aiRedactQueryParams" />
+            </label>
+
+            <label class="setting-row clickable">
+              <div class="setting-info">
+                <div class="setting-title">Allow custom AI topic names</div>
+                <div class="setting-desc">Let AI create new group labels beyond the 25 built-in categories.</div>
+              </div>
+              <input type="checkbox" class="switch-input" id="aiAllowNewCategories" />
+            </label>
+          </div>
+
+          <div class="ai-footer-bar">
+            <button type="button" class="btn-solid" id="testAiBtn">Test Connection & Refresh Models</button>
+            <span id="aiTestResult" class="status-pill hidden"></span>
+          </div>
+
+          <div class="list-card pad-12" id="aiTelemetryBox">
+            <div class="telemetry-header">Last AI Run Telemetry</div>
+            <div class="telemetry-body" id="aiTelemetrySummary">No AI classification run recorded yet. Run Tidy Tabs with Hybrid or Deep Semantic mode to inspect live API usage.</div>
+          </div>
+        </section>
+
+        <!-- SECTION: AUTOMATION & BACKUP -->
+        <section class="section" id="sec-automation">
+          <div class="section-head">
+            <h2>Auto-Tidy & Backups</h2>
+            <p class="hint">Schedule background tidying, configure stale tab detection, and back up your rules.</p>
+          </div>
+
+          <div class="list-card">
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Auto-Tidy trigger</div>
+                <div class="setting-desc">Run local grouping automatically without opening the popup.</div>
+              </div>
+              <select id="autoTidyMode">
+                <option value="off">Manual only</option>
+                <option value="interval">Periodic background interval</option>
+                <option value="onSettled">After tabs finish loading</option>
+              </select>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Background interval (minutes)</div>
+                <div class="setting-desc">Minimum 5 minutes when periodic mode is selected.</div>
+              </div>
+              <input type="number" id="autoTidyIntervalMinutes" min="5" max="1440" style="width: 110px" />
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-title">Stale tab threshold</div>
+                <div class="setting-desc">Flag tabs untouched longer than this duration.</div>
+              </div>
+              <select id="staleThresholdHours">
+                <option value="12">12 hours</option>
+                <option value="24">24 hours</option>
+                <option value="72">3 days</option>
+                <option value="168">7 days</option>
+                <option value="336">14 days</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="section-head sub-head">
+            <h3>Configuration Backup</h3>
+          </div>
+          <div class="backup-actions">
+            <button type="button" class="btn-outline" id="exportBtn">Export JSON</button>
+            <label class="btn-outline file-btn">
+              Import JSON
+              <input type="file" id="importInput" accept="application/json" hidden />
+            </label>
+            <button type="button" class="btn-danger-outline" id="resetBtn">Reset to Defaults</button>
+          </div>
+          <p class="hint" id="backupStatus"></p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

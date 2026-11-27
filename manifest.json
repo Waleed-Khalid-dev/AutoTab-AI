@@ -1,0 +1,75 @@
+{
+  "manifest_version": 3,
+  "name": "AutoTab AI — Smart Tab Groups & Duplicate Cleaner",
+  "short_name": "AutoTab AI",
+  "version": "1.0.0",
+  "description": "One-click AI and rule-based tab grouping into colored topic groups, safe duplicate tab closing, undo snapshots, group history, and stale tab sweeping.",
+  "minimum_chrome_version": "110",
+  "icons": {
+    "16": "assets/icons/icon-16.png",
+    "32": "assets/icons/icon-32.png",
+    "48": "assets/icons/icon-48.png",
+    "128": "assets/icons/icon-128.png"
+  },
+  "permissions": [
+    "tabs",
+    "tabGroups",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "AutoTab AI",
+    "default_popup": "src/ui/popup.html",
+    "default_icon": {
+      "16": "assets/icons/icon-16.png",
+      "32": "assets/icons/icon-32.png",
+      "48": "assets/icons/icon-48.png",
+      "128": "assets/icons/icon-128.png"
+    }
+  },
+  "options_page": "src/ui/options.html",
+  "commands": {
+    "tidy-tabs": {
+      "suggested_key": {
+        "default": "Alt+Shift+T",
+        "mac": "Alt+Shift+T"
+      },
+      "description": "Tidy open tabs into colored topic groups"
+    },
+    "close-duplicates": {
+      "suggested_key": {
+        "default": "Alt+Shift+D",
+        "mac": "Alt+Shift+D"
+      },
+      "description": "Close duplicate tabs safely"
+    },
+    "ungroup-tabs": {
+      "suggested_key": {
+        "default": "Alt+Shift+U",
+        "mac": "Alt+Shift+U"
+      },
+      "description": "Ungroup all tabs in the current window"
+    },
+    "undo-last-action": {
+      "suggested_key": {
+        "default": "Alt+Shift+Z",
+        "mac": "Alt+Shift+Z"
+      },
+      "description": "Undo the last TabTidy action"
+    }
+  }
+}

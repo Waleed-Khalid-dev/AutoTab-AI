@@ -1,0 +1,35 @@
+# Secrets & Credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.cert
+*.pfx
+credentials.json
+secrets.yaml
+client_secrets.json
+
+# Packaging & Release Archives (attach zips to GitHub Releases instead)
+dist/
+build/
+*.zip
+*.crx
+
+# Node & Test Outputs
+node_modules/
+npm-debug.log*
+coverage/
+
+# OS & Editor Artifacts
+.DS_Store
+.DS_Store?
+._*
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
+*.swo
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json

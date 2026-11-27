@@ -14,6 +14,7 @@ const el = {
   statusBanner: document.getElementById('statusBanner'),
   statusText: document.getElementById('statusText'),
   undoInlineBtn: document.getElementById('undoInlineBtn'),
+  reloadExtBtn: document.getElementById('reloadExtBtn'),
   undoBar: document.getElementById('undoBar'),
   undoSummary: document.getElementById('undoSummary'),
   undoBtn: document.getElementById('undoBtn'),
@@ -75,7 +76,8 @@ async function sendMsg(message) {
       } else if (res?.error === 'Unsupported message type') {
         resolve({
           ok: false,
-          error: 'Extension updated on disk — click Reload on AutoTab AI in brave://extensions once.',
+          needsReload: true,
+          error: 'Background worker needs reload to run new actions.',
         });
       } else {
         resolve(res || { ok: false, error: 'No response' });
@@ -84,12 +86,35 @@ async function sendMsg(message) {
   });
 }
 
-function showStatus(text, { isError = false, canUndo = false } = {}) {
+function showStatus(text, { isError = false, canUndo = false, needsReload = false } = {}) {
   el.statusText.textContent = text;
   el.statusBanner.classList.toggle('error', isError);
   el.statusBanner.classList.remove('hidden');
   el.undoInlineBtn.classList.toggle('hidden', !canUndo);
+  el.reloadExtBtn?.classList.toggle('hidden', !needsReload);
   if (canUndo) el.undoBar.classList.add('hidden');
+}
+
+async function fetchDirectActiveGroups(settings, windowId) {
+  try {
+    const query = settings?.scope === 'allWindows' || windowId == null ? {} : { windowId };
+    const [tabs, groups] = await Promise.all([
+      chrome.tabs.query(query),
+      chrome.tabGroups.query(query),
+    ]);
+    return groups
+      .map((g) => ({
+        id: g.id,
+        title: g.title || 'Untitled Group',
+        color: g.color || 'grey',
+        existingGroup: g,
+        sourceCounts: { ai: 0, custom: 0, local: 0 },
+        tabs: tabs.filter((t) => t.groupId === g.id && !t.pinned).sort((a, b) => (a.index || 0) - (b.index || 0)),
+      }))
+      .filter((g) => g.tabs.length > 0);
+  } catch {
+    return [];
+  }
 }
 
 function safeHostname(url) {
@@ -270,7 +295,18 @@ function renderGroups(groupsOrPlan, isPreview, state = currentState) {
         });
         closeGrpBtn.disabled = false;
         if (!res.ok) {
-          showStatus(res.error || `Could not close "${grp.title}"`, { isError: true });
+          if (res.needsReload && chrome.tabs?.remove) {
+            const closableIds = tabsToShow.filter((t) => !t.pinned).map((t) => t.id);
+            if (closableIds.length) {
+              await chrome.tabs.remove(closableIds);
+              showStatus(`Closed ${closableIds.length} tabs in "${grp.title}" · click Reload to sync History/Undo.`, {
+                needsReload: true,
+              });
+              await loadState();
+              return;
+            }
+          }
+          showStatus(res.error || `Could not close "${grp.title}"`, { isError: true, needsReload: Boolean(res.needsReload) });
           return;
         }
         if (res.closedCount > 0) {
@@ -662,10 +698,15 @@ function renderState(state) {
 }
 
 async function loadState() {
-  const res = await sendMsg({ type: 'GET_POPUP_STATE' });
+  const windowId = await resolveCurrentWindowId();
+  const res = await sendMsg({ type: 'GET_POPUP_STATE', windowId });
   if (!res.ok) {
-    showStatus(res.error || 'Failed to read browser tabs', { isError: true });
+    showStatus(res.error || 'Failed to read browser tabs', { isError: true, needsReload: Boolean(res.needsReload) });
     return;
+  }
+  if (!Array.isArray(res.activeGroups)) {
+    res.activeGroups = await fetchDirectActiveGroups(res.settings, windowId);
+    showStatus('Updated on disk — click Reload once to refresh background worker.', { needsReload: true });
   }
   renderState(res);
 }
@@ -772,6 +813,9 @@ el.dedupeBtn.addEventListener('click', () => handleExecuteDedupe(false));
 el.applyDedupeBtn.addEventListener('click', () => handleExecuteDedupe(true));
 el.undoBtn.addEventListener('click', handleUndo);
 el.undoInlineBtn.addEventListener('click', handleUndo);
+el.reloadExtBtn?.addEventListener('click', () => {
+  chrome.runtime.reload();
+});
 
 el.archiveStaleBtn.addEventListener('click', async () => {
   const res = await sendMsg({ type: 'SWEEP_STALE', action: 'archive' });

@@ -22,8 +22,8 @@
 }
 
 body {
-  width: 416px;
-  min-height: 500px;
+  width: 468px;
+  min-height: 520px;
   max-height: 600px;
   background: var(--bg);
   color: var(--text);
@@ -39,8 +39,8 @@ body {
   flex-direction: column;
   height: 100vh;
   max-height: 600px;
-  padding: 12px;
-  gap: 8px;
+  padding: 10px 12px;
+  gap: 7px;
 }
 
 .topbar {
@@ -127,19 +127,20 @@ body {
 
 .action-bar {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
+  grid-template-columns: 1.22fr 0.92fr 1.02fr;
+  gap: 6px;
 }
 
 .cta {
   border-radius: 8px;
-  padding: 9px 11px;
+  padding: 8px 9px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
+  gap: 2px;
   cursor: pointer;
   text-align: left;
+  min-width: 0;
   transition: background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
 }
 
@@ -177,6 +178,26 @@ body {
   color: var(--red);
 }
 
+.cta-clean {
+  background: rgba(52, 211, 153, 0.08);
+  color: var(--text);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+}
+
+.cta-clean:hover {
+  background: rgba(52, 211, 153, 0.14);
+  border-color: rgba(52, 211, 153, 0.48);
+}
+
+.cta-clean .cta-sub {
+  color: #6ee7b7;
+}
+
+.cta-clean.active-card {
+  border-color: var(--green);
+  background: rgba(52, 211, 153, 0.16);
+}
+
 .cta-row {
   display: flex;
   align-items: center;
@@ -188,25 +209,29 @@ body {
 .cta-title-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: 5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
 .engine-badge {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   padding: 1px 5px;
   border-radius: 4px;
   background: rgba(12, 12, 15, 0.12);
   color: #18181b;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cta-sub {
-  font-size: 11px;
-  opacity: 0.72;
+  font-size: 10.5px;
+  opacity: 0.75;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .notice-bar {
@@ -671,8 +696,8 @@ body {
 .empty-state {
   text-align: center;
   color: var(--muted);
-  padding: 26px 14px;
-  font-size: 12px;
+  padding: 16px 12px;
+  font-size: 11.5px;
 }
 
 .footer {

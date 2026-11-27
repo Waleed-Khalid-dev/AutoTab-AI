@@ -36,6 +36,26 @@ let settledTimer = null;
 let cacheSyncTimer = null;
 const aiResultCache = new Map(); // cacheKey -> { cls, expiresAt }
 const suppressAutoHistoryGroupIds = new Set();
+const replacedTabIdMap = new Map(); // oldTabId -> newTabId (tracked across tabs.discard)
+
+function recordTabReplacement(oldId, newId) {
+  if (oldId == null || newId == null || oldId === newId) return;
+  replacedTabIdMap.set(oldId, newId);
+  if (replacedTabIdMap.size > 500) {
+    const firstKey = replacedTabIdMap.keys().next().value;
+    if (firstKey != null) replacedTabIdMap.delete(firstKey);
+  }
+}
+
+function resolveTabId(id) {
+  let cur = id;
+  let hops = 0;
+  while (cur != null && replacedTabIdMap.has(cur) && hops < 10) {
+    cur = replacedTabIdMap.get(cur);
+    hops += 1;
+  }
+  return cur;
+}
 
 function suppressGroupHistory(groupIds = []) {
   for (const id of groupIds) {
@@ -580,11 +600,14 @@ async function restoreSnapshot(snapshot, { openInNewWindow = false } = {}) {
 
 async function discardTabIds(tabIds = []) {
   let discardedCount = 0;
-  for (const id of tabIds) {
+  for (const rawId of tabIds) {
+    const id = resolveTabId(rawId);
     try {
       const updated = await chrome.tabs.discard(id);
-      if (updated?.discarded) discardedCount += 1;
-      else discardedCount += 1;
+      if (updated?.id != null && updated.id !== id) {
+        recordTabReplacement(id, updated.id);
+      }
+      discardedCount += 1;
     } catch {
       // System tabs, active tabs, or un-discardable tabs are skipped safely
     }
@@ -987,6 +1010,10 @@ chrome.tabs.onRemoved.addListener(() => {
   scheduleLiveGroupCacheSync();
   refreshBadge();
 });
+chrome.tabs.onReplaced?.addListener?.((addedTabId, removedTabId) => {
+  recordTabReplacement(removedTabId, addedTabId);
+  scheduleLiveGroupCacheSync();
+});
 chrome.tabs.onAttached?.addListener?.(() => scheduleLiveGroupCacheSync());
 chrome.tabs.onDetached?.addListener?.(() => scheduleLiveGroupCacheSync());
 chrome.tabs.onUpdated.addListener(async (_tabId, changeInfo) => {
@@ -1087,7 +1114,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return { ...res, matches: enrichedMatches };
       }
       case 'CLOSE_MATCHED_TABS': {
-        const ids = Array.isArray(message.tabIds) ? message.tabIds.filter((id) => id != null) : [];
+        const ids = Array.isArray(message.tabIds)
+          ? message.tabIds.filter((id) => id != null).map((id) => resolveTabId(id))
+          : [];
         const settings = await getSettings();
         const { tabs, groups } = await getScopedTabsAndGroups(settings, message.windowId ?? null);
         const idSet = new Set(ids);
@@ -1148,7 +1177,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
       case 'FOCUS_TAB': {
         if (message.tabId != null) {
-          const tab = await chrome.tabs.update(message.tabId, { active: true });
+          const tab = await chrome.tabs.update(resolveTabId(message.tabId), { active: true });
           if (tab?.windowId != null) {
             await chrome.windows.update(tab.windowId, { focused: true });
           }
@@ -1174,7 +1203,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         return { ok: true };
       }
       case 'CLOSE_GROUP_TABS': {
-        const ids = Array.isArray(message.tabIds) ? message.tabIds.filter((id) => id != null) : [];
+        const ids = Array.isArray(message.tabIds)
+          ? message.tabIds.filter((id) => id != null).map((id) => resolveTabId(id))
+          : [];
         const [tabs, groups] = await Promise.all([
           chrome.tabs.query({}),
           chrome.tabGroups.query({}),

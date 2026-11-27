@@ -11,6 +11,8 @@ const el = {
   tidyBtnSub: document.getElementById('tidyBtnSub'),
   dedupeBtn: document.getElementById('dedupeBtn'),
   dedupeBtnSub: document.getElementById('dedupeBtnSub'),
+  heroCleanBtn: document.getElementById('heroCleanBtn'),
+  heroCleanSub: document.getElementById('heroCleanSub'),
   statusBanner: document.getElementById('statusBanner'),
   statusText: document.getElementById('statusText'),
   undoInlineBtn: document.getElementById('undoInlineBtn'),
@@ -113,7 +115,7 @@ function showStatus(text, { isError = false, canUndo = false, needsReload = fals
   el.statusBanner.classList.remove('hidden');
   el.undoInlineBtn.classList.toggle('hidden', !canUndo);
   el.reloadExtBtn?.classList.toggle('hidden', !needsReload);
-  if (canUndo) el.undoBar.classList.add('hidden');
+  el.undoBar.classList.add('hidden');
 }
 
 async function fetchDirectActiveGroups(settings, windowId) {
@@ -192,6 +194,7 @@ function switchPanel(name) {
   document.querySelectorAll('.panel').forEach((p) => {
     p.classList.toggle('active', p.id === `panel-${name}`);
   });
+  el.heroCleanBtn?.classList.toggle('active-card', name === 'stale');
 }
 
 function renderEmpty(container, message) {
@@ -836,20 +839,31 @@ function renderState(state) {
   el.modeInstantBtn.classList.toggle('active', !isPreview);
   el.modePreviewBtn.classList.toggle('active', isPreview);
 
-  el.tidyBtnLabel.textContent = isPreview ? 'Preview Tidy' : 'Tidy Tabs';
+  el.tidyBtnLabel.textContent = isPreview ? 'Preview' : 'Tidy Tabs';
   el.aiActiveChip.classList.toggle('hidden', aiMode === 'off');
   el.aiActiveChip.textContent = aiMode === 'deep' ? 'AI Deep' : 'AI';
-  el.tidyBtnSub.textContent = `${tidyPreview.totalGroupsCount} groups (${tidyPreview.totalGroupedTabs} tabs)`;
+  el.tidyBtnSub.textContent = `${tidyPreview.totalGroupsCount} groups (${tidyPreview.totalGroupedTabs}t)`;
 
   el.dedupeBtn.disabled = stats.duplicateCount === 0 && !isPreview;
   el.dedupeBtn.classList.toggle('has-dupes', stats.duplicateCount > 0);
   el.dedupeBtnSub.textContent =
     stats.duplicateCount > 0
-      ? `${stats.duplicateCount} duplicate${stats.duplicateCount === 1 ? '' : 's'} found`
+      ? `${stats.duplicateCount} found`
       : 'None found';
 
-  const showingInlineUndo = !el.statusBanner.classList.contains('hidden') && !el.undoInlineBtn.classList.contains('hidden');
-  if (lastUndo && !showingInlineUndo) {
+  const oldCount = staleTabs?.length || 0;
+  const sleepCount = stats.sleepingCount || 0;
+  el.heroCleanSub.textContent =
+    oldCount > 0 && sleepCount > 0
+      ? `${oldCount} old · ${sleepCount} zzz`
+      : oldCount > 0
+        ? `${oldCount} old · Sleep`
+        : sleepCount > 0
+          ? `${sleepCount} zzz · AI clean`
+          : 'Sleep & AI clean';
+
+  const showingStatus = !el.statusBanner.classList.contains('hidden');
+  if (lastUndo && !showingStatus) {
     el.undoBar.classList.remove('hidden');
     el.undoSummary.textContent = `Last: ${lastUndo.summary}`;
   } else {
@@ -985,6 +999,11 @@ el.applyTidyBtn.addEventListener('click', async () => {
 });
 
 el.dedupeBtn.addEventListener('click', () => handleExecuteDedupe(false));
+el.heroCleanBtn?.addEventListener('click', () => {
+  switchPanel('stale');
+  el.heroCleanBtn.classList.add('active-card');
+  el.aiCleanInput?.focus();
+});
 el.applyDedupeBtn.addEventListener('click', () => handleExecuteDedupe(true));
 el.undoBtn.addEventListener('click', handleUndo);
 el.undoInlineBtn.addEventListener('click', handleUndo);

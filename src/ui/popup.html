@@ -54,10 +54,22 @@
                 <rect x="8" y="8" width="13" height="13" rx="2"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
               </svg>
-              <span>Close Duplicates</span>
+              <span>Duplicates</span>
             </span>
           </div>
           <span class="cta-sub" id="dedupeBtnSub">0 found</span>
+        </button>
+
+        <button type="button" class="cta cta-clean" id="heroCleanBtn">
+          <div class="cta-row">
+            <span class="cta-title-wrap">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+              </svg>
+              <span>Clean &amp; Sleep</span>
+            </span>
+          </div>
+          <span class="cta-sub" id="heroCleanSub">AI clean &amp; RAM</span>
         </button>
       </section>
 
@@ -82,8 +94,8 @@
 
       <nav class="tabs-nav" role="tablist">
         <button type="button" class="tab-btn active" data-panel="groups">Groups <span class="tab-count" id="groupsCountBadge">0</span></button>
-        <button type="button" class="tab-btn" data-panel="dupes">Dupes <span class="tab-count" id="dupesCountBadge">0</span></button>
         <button type="button" class="tab-btn" data-panel="stale">Clean <span class="tab-count" id="staleCountBadge">0</span></button>
+        <button type="button" class="tab-btn" data-panel="dupes">Dupes <span class="tab-count" id="dupesCountBadge">0</span></button>
         <button type="button" class="tab-btn" data-panel="history">History <span class="tab-count" id="historyCountBadge">0</span></button>
         <button type="button" class="tab-btn" data-panel="sessions">Sessions</button>
       </nav>
